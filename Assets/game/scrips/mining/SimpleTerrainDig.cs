@@ -82,7 +82,6 @@ public partial class SimpleTerrainDig : MonoBehaviour
     {
         if (!playerCamera) return;
 
-        // Periodically fix any missed walls
         _adjacencyRecheckTimer += Time.deltaTime;
         if (_adjacencyRecheckTimer >= AdjacencyRecheckInterval)
         {
@@ -90,15 +89,12 @@ public partial class SimpleTerrainDig : MonoBehaviour
             ReconcileAllAdjacency();
         }
 
-        // Allow hitting mesh backfaces so the bottom cap can be raycast from above
         bool prevBackfaces = Physics.queriesHitBackfaces;
         Physics.queriesHitBackfaces = true;
 
-        // Aim with center when cursor is locked, otherwise with the mouse cursor (matches your crosshair)
         Ray ray = GetAimRay();
         if (Physics.Raycast(ray, out RaycastHit hit))
         {
-            // Enforce range from player (or camera if player missing)
             Transform origin = player ? player : playerCamera.transform;
             if (origin != null && Vector3.Distance(origin.position, hit.point) > maxDigDistance)
             {
@@ -107,7 +103,7 @@ public partial class SimpleTerrainDig : MonoBehaviour
                 return;
             }
 
-            Terrain hitTerrain = hit.collider.GetComponent<Terrain>();
+            var hitTerrain = hit.collider.GetComponent<Terrain>();
             if (hitTerrain)
             {
                 if (currentTerrain != hitTerrain)
@@ -116,14 +112,10 @@ public partial class SimpleTerrainDig : MonoBehaviour
                     terrainData = currentTerrain.terrainData;
                 }
 
-                // Compute brush rect and preview top Y
                 ComputeBrushFromPoint(hit.point, out int xStart, out int zStart, out int width, out int height);
                 float topY = ComputeTopYFromHit(hit.point.y);
-
-                // Show/update vertical highlight preview
                 UpdateHighlightPreview(xStart, zStart, width, height, topY);
 
-                // Dig while holding mouse
                 if (Input.GetMouseButton(0))
                     PaintHoleAt(hit);
 
@@ -132,20 +124,27 @@ public partial class SimpleTerrainDig : MonoBehaviour
             }
             else
             {
-                // Hovering a spawned chunk or one of its children (half-walls)
                 var chunk = hit.collider.GetComponentInParent<HoleFillInfo>();
                 if (chunk != null)
                 {
                     var side = DetectHitSide(chunk, hit);
+
                     if (side.HasValue)
                     {
-                        ShowSideClickPreview(chunk, side.Value);
+                        ShowSideClickPreviewForce(chunk, side.Value);
+
                         if (Input.GetMouseButtonDown(0))
-                            SpawnAdjacentFromSideClick(chunk, side.Value);
+                        {
+                            float minClearance = SampleMinClearanceAlongSide(chunk, side.Value);
+                            bool deep = (minClearance >= deepDeleteWhenDeeperThan); // FIX: correct sign
+                            if (deep)
+                                DeleteWallOnSide(chunk, side.Value);
+                            else
+                                SpawnAdjacentFromSideClick(chunk, side.Value);
+                        }
                     }
                     else
                     {
-                        // Likely bottom cap (or ambiguous): keep existing behavior
                         ShowBottomClickPreview(chunk);
                         if (Input.GetMouseButtonDown(0))
                             SpawnBelowFromBottomClick(chunk);
@@ -157,7 +156,6 @@ public partial class SimpleTerrainDig : MonoBehaviour
             }
         }
 
-        // No valid hit -> hide preview
         HidePreview();
         Physics.queriesHitBackfaces = prevBackfaces;
     }

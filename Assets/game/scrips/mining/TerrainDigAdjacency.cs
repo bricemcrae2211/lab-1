@@ -106,7 +106,15 @@ public partial class SimpleTerrainDig
 
     // ---- Side-click helpers ----
 
-    enum EdgeSide { Left, Right, Back, Front }
+    public enum EdgeSide { Left, Right, Back, Front }
+
+    // Conversion helpers (for proxies)
+    static int SideToInt(EdgeSide s) => (int)s;
+    static EdgeSide IntToSide(int v)
+    {
+        if (v < 0) v = 0; if (v > 3) v = 3;
+        return (EdgeSide)v;
+    }
 
     EdgeSide? DetectHitSide(HoleFillInfo owner, RaycastHit hit)
     {
@@ -232,18 +240,15 @@ public partial class SimpleTerrainDig
     {
         if (owner == null || owner.terrain == null) return;
         if (!TryGetNeighborBrush(owner, side, out int xStart, out int zStart, out int width, out int height)) return;
-        if (!IsSideCarvable(owner, side, out float minClearance)) return;
 
         currentTerrain = owner.terrain;
         terrainData = currentTerrain.terrainData;
 
-        bool[,] holes = terrainData.GetHoles(xStart, zStart, width, height);
-        bool createdAny = false;
-        for (int z = 0; z < height; z++)
-            for (int x = 0; x < width; x++)
-                if (holes[z, x]) { holes[z, x] = false; createdAny = true; }
-        if (createdAny) terrainData.SetHoles(xStart, zStart, holes);
+        // Clearance measured along the clicked owner's side (kept)
+        if (!IsSideCarvable(owner, side, out float minClearance)) return;
+        bool nearSurface = minClearance >= -EPS && minClearance <= carveWhenClearanceBelow + EPS;
 
+        // Compute neighbor world bounds
         ComputeWorldBounds(xStart, zStart, width, height,
             out float minX, out float maxX, out float minZ, out float maxZ,
             out float centerX, out float centerZ);
@@ -251,79 +256,235 @@ public partial class SimpleTerrainDig
         float topBaselineY = owner.topBaselineY;
         float bottomY = owner.bottomY;
 
-        bool buildLeft = true, buildRight = true, buildBack = true, buildFront = true;
-        switch (side)
+        if (nearSurface)
         {
-            case EdgeSide.Left: buildRight = false; break;
-            case EdgeSide.Right: buildLeft = false; break;
-            case EdgeSide.Back: buildFront = false; break;
-            case EdgeSide.Front: buildBack = false; break;
+            // Carve; no top cap
+            bool[,] holes = terrainData.GetHoles(xStart, zStart, width, height);
+            bool createdAny = false;
+            for (int z = 0; z < height; z++)
+                for (int x = 0; x < width; x++)
+                    if (holes[z, x]) { holes[z, x] = false; createdAny = true; }
+            if (createdAny) terrainData.SetHoles(xStart, zStart, holes);
+
+            bool buildLeft = true, buildRight = true, buildBack = true, buildFront = true;
+            switch (side)
+            {
+                case EdgeSide.Left: buildRight = false; break;
+                case EdgeSide.Right: buildLeft = false; break;
+                case EdgeSide.Back: buildFront = false; break;
+                case EdgeSide.Front: buildBack = false; break;
+            }
+
+            bool clipToTerrain = true;
+            int segments = Mathf.Max(1, edgeSegmentsPerSide);
+            bool exactMode = !clipToTerrain;
+
+            Mesh solidMesh = BuildConformingWallsMesh(
+                minX, maxX, minZ, maxZ,
+                bottomY, topBaselineY,
+                segments, exactMode,
+                buildLeft, buildRight, buildBack, buildFront,
+                includeBottom: true, includeTop: false
+            );
+
+            GameObject go = new GameObject($"HoleWalls_{xStart}_{zStart}_side");
+            go.transform.SetParent(currentTerrain.transform, worldPositionStays: true);
+            go.transform.position = new Vector3(centerX, bottomY, centerZ);
+            go.transform.rotation = Quaternion.identity;
+
+            var mf = go.AddComponent<MeshFilter>();
+            mf.sharedMesh = solidMesh;
+
+            var mr = go.AddComponent<MeshRenderer>();
+            var mat = fillMaterial != null ? fillMaterial : new Material(Shader.Find("Standard")) { color = Color.black };
+            mr.sharedMaterial = mat;
+
+            MeshCollider mc = null;
+            if (addMeshCollider)
+            {
+                mc = go.AddComponent<MeshCollider>();
+                mc.sharedMesh = solidMesh;
+            }
+
+            var info = go.AddComponent<HoleFillInfo>();
+            info.terrain = currentTerrain;
+            info.xStart = xStart; info.zStart = zStart;
+            info.width = width; info.height = height;
+            info.minX = minX; info.maxX = maxX; info.minZ = minZ; info.maxZ = maxZ;
+            info.bottomY = bottomY; info.topBaselineY = topBaselineY;
+            info.exactMode = exactMode; info.segments = segments;
+            info.left = buildLeft; info.right = buildRight; info.back = buildBack; info.front = buildFront;
+            info.meshFilter = mf; info.meshCollider = mc;
+            info.hasBottom = true; info.hasTop = false;
+
+            s_chunks.Add(info);
+
+            bool ownerChanged = false;
+            switch (side)
+            {
+                case EdgeSide.Left: if (owner.left) { owner.left = false; ownerChanged = true; } break;
+                case EdgeSide.Right: if (owner.right) { owner.right = false; ownerChanged = true; } break;
+                case EdgeSide.Back: if (owner.back) { owner.back = false; ownerChanged = true; } break;
+                case EdgeSide.Front: if (owner.front) { owner.front = false; ownerChanged = true; } break;
+            }
+            if (ownerChanged) RebuildChunkMesh(owner);
+
+            var nL = FindNeighborLeft(xStart, zStart, width, height, currentTerrain);
+            if (nL != null && nL.right) { nL.right = false; RebuildChunkMesh(nL); }
+            var nR = FindNeighborRight(xStart, zStart, width, height, currentTerrain);
+            if (nR != null && nR.left) { nR.left = false; RebuildChunkMesh(nR); }
+            var nB = FindNeighborBack(xStart, zStart, width, height, currentTerrain);
+            if (nB != null && nB.front) { nB.front = false; RebuildChunkMesh(nB); }
+            var nF = FindNeighborFront(xStart, zStart, width, height, currentTerrain);
+            if (nF != null && nF.back) { nF.back = false; RebuildChunkMesh(nF); }
+
+            ReconcileAllAdjacency();
+            return;
         }
 
-        bool clipToTerrain = minClearance >= -EPS && minClearance <= carveWhenClearanceBelow + EPS;
-        int segments = clipToTerrain ? Mathf.Max(1, edgeSegmentsPerSide) : 1;
-        bool exactMode = !clipToTerrain;
+        // Deep tunnel branch stays intact (closed segment with top)
+        bool buildLeftDeep = FindNeighborLeft(xStart, zStart, width, height, currentTerrain) == null;
+        bool buildRightDeep = FindNeighborRight(xStart, zStart, width, height, currentTerrain) == null;
+        bool buildBackDeep = FindNeighborBack(xStart, zStart, width, height, currentTerrain) == null;
+        bool buildFrontDeep = FindNeighborFront(xStart, zStart, width, height, currentTerrain) == null;
 
-        Mesh solidMesh = BuildConformingWallsMesh(
+        switch (side)
+        {
+            case EdgeSide.Left: buildRightDeep = false; break;
+            case EdgeSide.Right: buildLeftDeep = false; break;
+            case EdgeSide.Back: buildFrontDeep = false; break;
+            case EdgeSide.Front: buildBackDeep = false; break;
+        }
+
+        int segmentsDeep = Mathf.Max(1, edgeSegmentsPerSide);
+        bool exactModeDeep = false;
+        bool includeTopDeep = true;
+
+        Mesh tunnelMesh = BuildConformingWallsMesh(
             minX, maxX, minZ, maxZ,
             bottomY, topBaselineY,
-            segments, exactMode,
-            buildLeft, buildRight, buildBack, buildFront,
-            includeBottom: true, includeTop: false
+            segmentsDeep, exactModeDeep,
+            buildLeftDeep, buildRightDeep, buildBackDeep, buildFrontDeep,
+            includeBottom: true, includeTop: includeTopDeep
         );
 
-        GameObject go = new GameObject($"HoleWalls_{xStart}_{zStart}_side");
+        GameObject goDeep = new GameObject($"HoleWalls_{xStart}_{zStart}_side_tunnel");
+        goDeep.transform.SetParent(currentTerrain.transform, worldPositionStays: true);
+        goDeep.transform.position = new Vector3(centerX, bottomY, centerZ);
+        goDeep.transform.rotation = Quaternion.identity;
+
+        var mfDeep = goDeep.AddComponent<MeshFilter>();
+        mfDeep.sharedMesh = tunnelMesh;
+
+        var mrDeep = goDeep.AddComponent<MeshRenderer>();
+        var matDeep = fillMaterial != null ? fillMaterial : new Material(Shader.Find("Standard")) { color = Color.black };
+        mrDeep.sharedMaterial = matDeep;
+
+        MeshCollider mcDeep = null;
+        if (addMeshCollider)
+        {
+            mcDeep = goDeep.AddComponent<MeshCollider>();
+            mcDeep.sharedMesh = tunnelMesh;
+        }
+
+        var infoDeep = goDeep.AddComponent<HoleFillInfo>();
+        infoDeep.terrain = currentTerrain;
+        infoDeep.xStart = xStart; infoDeep.zStart = zStart;
+        infoDeep.width = width; infoDeep.height = height;
+        infoDeep.minX = minX; infoDeep.maxX = maxX; infoDeep.minZ = minZ; infoDeep.maxZ = maxZ;
+        infoDeep.bottomY = bottomY; infoDeep.topBaselineY = topBaselineY;
+        infoDeep.exactMode = exactModeDeep; infoDeep.segments = segmentsDeep;
+        infoDeep.left = buildLeftDeep; infoDeep.right = buildRightDeep; infoDeep.back = buildBackDeep; infoDeep.front = buildFrontDeep;
+        infoDeep.meshFilter = mfDeep; infoDeep.meshCollider = mcDeep;
+        infoDeep.hasBottom = true; infoDeep.hasTop = includeTopDeep;
+
+        s_chunks.Add(infoDeep);
+
+        bool ownerChangedDeep = false;
+        switch (side)
+        {
+            case EdgeSide.Left: if (owner.left) { owner.left = false; ownerChangedDeep = true; } break;
+            case EdgeSide.Right: if (owner.right) { owner.right = false; ownerChangedDeep = true; } break;
+            case EdgeSide.Back: if (owner.back) { owner.back = false; ownerChangedDeep = true; } break;
+            case EdgeSide.Front: if (owner.front) { owner.front = false; ownerChangedDeep = true; } break;
+        }
+        if (ownerChangedDeep) RebuildChunkMesh(owner);
+
+        BuildOrReplaceSurfaceSkirt(owner, side);
+
+        var tL = FindNeighborLeft(xStart, zStart, width, height, currentTerrain);
+        if (tL != null && tL.right) { tL.right = false; RebuildChunkMesh(tL); }
+        var tR = FindNeighborRight(xStart, zStart, width, height, currentTerrain);
+        if (tR != null && tR.left) { tR.left = false; RebuildChunkMesh(tR); }
+        var tB = FindNeighborBack(xStart, zStart, width, height, currentTerrain);
+        if (tB != null && tB.front) { tB.front = false; RebuildChunkMesh(tB); }
+        var tF = FindNeighborFront(xStart, zStart, width, height, currentTerrain);
+        if (tF != null && tF.back) { tF.back = false; RebuildChunkMesh(tF); }
+
+        ReconcileAllAdjacency();
+    }
+
+    // Build a single-edge “skirt” from the owner’s top plane up to the terrain along the clicked side.
+    // No terrain carving. Lives under the Terrain root (not removed by RemoveAnySeams).
+    void BuildOrReplaceSurfaceSkirt(HoleFillInfo owner, EdgeSide side)
+    {
+        if (owner == null || owner.terrain == null) return;
+
+        currentTerrain = owner.terrain;
+        terrainData = currentTerrain.terrainData;
+
+        // Remove any half-wall previously attached on this side to avoid overlap
+        RemoveHalfWall(owner, side);
+
+        bool buildLeft = false, buildRight = false, buildBack = false, buildFront = false;
+        switch (side)
+        {
+            case EdgeSide.Left: buildLeft = true; break;
+            case EdgeSide.Right: buildRight = true; break;
+            case EdgeSide.Back: buildBack = true; break;
+            case EdgeSide.Front: buildFront = true; break;
+        }
+
+        float minX = owner.minX, maxX = owner.maxX, minZ = owner.minZ, maxZ = owner.maxZ;
+        float yLow = owner.topBaselineY;
+
+        int segments = Mathf.Max(1, edgeSegmentsPerSide);
+        // exactMode=false => edges conform to terrain; topBaseline clamps to >= yLow
+        var mesh = BuildConformingWallsMesh(
+            minX, maxX, minZ, maxZ,
+            yLow, yLow,
+            segments, false,
+            buildLeft, buildRight, buildBack, buildFront,
+            includeBottom: false
+        );
+
+        float cx = (minX + maxX) * 0.5f;
+        float cz = (minZ + maxZ) * 0.5f;
+
+        string name = $"TunnelSkirt_{side}_{owner.xStart}_{owner.zStart}";
+        var go = new GameObject(name);
+        // Parent under Terrain root so it isn't purged by RemoveAnySeams(owner)
         go.transform.SetParent(currentTerrain.transform, worldPositionStays: true);
-        go.transform.position = new Vector3(centerX, bottomY, centerZ);
+        go.transform.position = new Vector3(cx, yLow, cz);
         go.transform.rotation = Quaternion.identity;
 
         var mf = go.AddComponent<MeshFilter>();
-        mf.sharedMesh = solidMesh;
+        mf.sharedMesh = mesh;
 
         var mr = go.AddComponent<MeshRenderer>();
         var mat = fillMaterial != null ? fillMaterial : new Material(Shader.Find("Standard")) { color = Color.black };
         mr.sharedMaterial = mat;
 
-        MeshCollider mc = null;
         if (addMeshCollider)
         {
-            mc = go.AddComponent<MeshCollider>();
-            mc.sharedMesh = solidMesh;
+            var mc = go.AddComponent<MeshCollider>();
+            mc.sharedMesh = mesh;
         }
 
-        var info = go.AddComponent<HoleFillInfo>();
-        info.terrain = currentTerrain;
-        info.xStart = xStart; info.zStart = zStart;
-        info.width = width; info.height = height;
-        info.minX = minX; info.maxX = maxX; info.minZ = minZ; info.maxZ = maxZ;
-        info.bottomY = bottomY; info.topBaselineY = topBaselineY;
-        info.exactMode = exactMode; info.segments = segments;
-        info.left = buildLeft; info.right = buildRight; info.back = buildBack; info.front = buildFront;
-        info.meshFilter = mf; info.meshCollider = mc;
-        info.hasBottom = true; info.hasTop = false;
-
-        s_chunks.Add(info);
-
-        bool ownerChanged = false;
-        switch (side)
-        {
-            case EdgeSide.Left: if (owner.left) { owner.left = false; ownerChanged = true; } break;
-            case EdgeSide.Right: if (owner.right) { owner.right = false; ownerChanged = true; } break;
-            case EdgeSide.Back: if (owner.back) { owner.back = false; ownerChanged = true; } break;
-            case EdgeSide.Front: if (owner.front) { owner.front = false; ownerChanged = true; } break;
-        }
-        if (ownerChanged) RebuildChunkMesh(owner);
-
-        var nL = FindNeighborLeft(xStart, zStart, width, height, currentTerrain);
-        if (nL != null && nL.right) { nL.right = false; RebuildChunkMesh(nL); }
-        var nR = FindNeighborRight(xStart, zStart, width, height, currentTerrain);
-        if (nR != null && nR.left) { nR.left = false; RebuildChunkMesh(nR); }
-        var nB = FindNeighborBack(xStart, zStart, width, height, currentTerrain);
-        if (nB != null && nB.front) { nB.front = false; RebuildChunkMesh(nB); }
-        var nF = FindNeighborFront(xStart, zStart, width, height, currentTerrain);
-        if (nF != null && nF.back) { nF.back = false; RebuildChunkMesh(nF); }
-
-        ReconcileAllAdjacency();
+        // Attach proxy so clicks on this piece are treated as wall clicks
+        var proxy = go.AddComponent<SideClickProxy>();
+        proxy.owner = owner;
+        proxy.side = SideToInt(side);
     }
 
     void RemoveHalfWall(HoleFillInfo info, EdgeSide side)
@@ -409,6 +570,11 @@ public partial class SimpleTerrainDig
             var mc = go.AddComponent<MeshCollider>();
             mc.sharedMesh = mesh;
         }
+
+        // Attach proxy so clicks on this piece are treated as wall clicks
+        var proxy = go.AddComponent<SideClickProxy>();
+        proxy.owner = owner;
+        proxy.side = SideToInt(side);
 
         switch (side)
         {
