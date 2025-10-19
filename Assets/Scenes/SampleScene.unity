@@ -798,21 +798,21 @@ MonoBehaviour:
   speed: 20
   cameraTransform: {fileID: 330585546}
   mouseSensitivity: 3
-  cameraDistance: 5
-  cameraHeight: 1.6
+  cameraDistance: 0.1
+  cameraHeight: 1
   minPitch: -35
   maxPitch: 70
   invertY: 0
   lockCursor: 1
   showCrosshair: 1
   crosshairSize: 12
-  crosshairColor: {r: 0, g: 0, b: 0, a: 1}
+  crosshairColor: {r: 0, g: 0, b: 1, a: 1}
   crosshairFollowsMouseWhenUnlocked: 1
   jumpForce: 5
   groundLayers:
     serializedVersion: 2
     m_Bits: 4294967295
-  groundCheckDistance: 0.1
+  groundCheckDistance: 1
 --- !u!54 &567445712
 Rigidbody:
   m_ObjectHideFlags: 0
@@ -914,12 +914,12 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 1565759415}
-  - component: {fileID: 1565759414}
   - component: {fileID: 1565759413}
   - component: {fileID: 1565759412}
   - component: {fileID: 1565759411}
   - component: {fileID: 1565759416}
   - component: {fileID: 1565759418}
+  - component: {fileID: 1565759419}
   m_Layer: 0
   m_Name: GameObject
   m_TagString: Untagged
@@ -1020,36 +1020,11 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::worldgenaratorescript
   player: {fileID: 567445710}
-  gridRadius: 4
-  chunkSize: 200
+  gridRadius: 1
+  chunkSize: 100
   maxHeight: 60
   heightmapResolution: 129
   maxCreatesPerFrame: 4
---- !u!114 &1565759414
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1565759410}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6c42b29228ef28b4c962e0fef40e6b59, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::SimpleTerrainDig
-  playerCamera: {fileID: 330585545}
-  brushCells: 1
-  highlightMaterial: {fileID: 2100000, guid: bf8c496b5635d844d8d6f0b6ed04b6ba, type: 2}
-  highlightTint: {r: 1, g: 1, b: 0.2, a: 0.35}
-  highlightHeight: 1
-  fillMaterial: {fileID: 2100000, guid: a3ad6074cb869e743b50395b0dd25352, type: 2}
-  fillDepth: 1
-  addMeshCollider: 1
-  snapTopToLowerInteger: 1
-  topExtraOffset: 1
-  edgeSegmentsPerSide: 8
-  player: {fileID: 567445710}
-  maxDigDistance: 10
 --- !u!4 &1565759415
 Transform:
   m_ObjectHideFlags: 0
@@ -1124,6 +1099,29 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9b4ca27e8ca83534599dc018426a552a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Assets.game.scrips.TerrainSpawnWatcher
+--- !u!114 &1565759419
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1565759410}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ab4ee6725a229d540af5d571aaef7440, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TerrainCutPreview
+  playerCamera: {fileID: 330585545}
+  highlightMaterial: {fileID: 0}
+  fillMaterial: {fileID: 2100000, guid: a3ad6074cb869e743b50395b0dd25352, type: 2}
+  placeDownOffset: 1
+  blockHeight: 1
+  brushCells: 1
+  autoPopulateUnderTiles: 1
+  populateInterval: 1
+  populateRadius: 6
+  downLayers: 5
+  cleanupDistance: 25
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
