@@ -207,11 +207,11 @@ Transform:
   m_GameObject: {fileID: 330585543}
   serializedVersion: 2
   m_LocalRotation: {x: 0.19720815, y: -0, z: -0, w: 0.98036164}
-  m_LocalPosition: {x: 0.14141846, y: 2.72, z: -5.501297}
+  m_LocalPosition: {x: 730.09, y: 4.27, z: 152.96}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
-  m_Father: {fileID: 567445710}
+  m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 22.747, y: 0, z: 0}
 --- !u!114 &330585547
 MonoBehaviour:
@@ -677,40 +677,19 @@ GameObject:
   - component: {fileID: 567445710}
   - component: {fileID: 567445709}
   - component: {fileID: 567445708}
-  - component: {fileID: 567445707}
-  - component: {fileID: 567445711}
-  - component: {fileID: 567445712}
   - component: {fileID: 567445713}
+  - component: {fileID: 567445715}
+  - component: {fileID: 567445714}
+  - component: {fileID: 567445718}
+  - component: {fileID: 567445717}
+  - component: {fileID: 567445719}
   m_Layer: 0
   m_Name: Capsule
-  m_TagString: Untagged
+  m_TagString: Player
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!136 &567445707
-CapsuleCollider:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 567445706}
-  m_Material: {fileID: 0}
-  m_IncludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_ExcludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_LayerOverridePriority: 0
-  m_IsTrigger: 0
-  m_ProvidesContacts: 0
-  m_Enabled: 1
-  serializedVersion: 2
-  m_Radius: 0.5
-  m_Height: 2
-  m_Direction: 1
-  m_Center: {x: 0, y: 0, z: 0}
 --- !u!23 &567445708
 MeshRenderer:
   m_ObjectHideFlags: 0
@@ -779,11 +758,10 @@ Transform:
   m_LocalPosition: {x: 729.9486, y: 1.55, z: 158.4613}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
-  m_Children:
-  - {fileID: 330585546}
+  m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &567445711
+--- !u!114 &567445713
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -792,28 +770,79 @@ MonoBehaviour:
   m_GameObject: {fileID: 567445706}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d536969f1a59e2141888676eb8115379, type: 3}
+  m_Script: {fileID: 11500000, guid: dcb8506eb77444940a05c02a0fc8a0f8, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::clampatstart
+  startHoverHeight: 5
+  clampDuration: 30
+  resnapAfterSeconds: 5
+  respawnThresholdY: -500
+--- !u!114 &567445714
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 567445706}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 62899f850307741f2a39c98a8b639597, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.InputSystem::UnityEngine.InputSystem.PlayerInput
+  m_Actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+  m_NotificationBehavior: 0
+  m_UIInputModule: {fileID: 0}
+  m_DeviceLostEvent:
+    m_PersistentCalls:
+      m_Calls: []
+  m_DeviceRegainedEvent:
+    m_PersistentCalls:
+      m_Calls: []
+  m_ControlsChangedEvent:
+    m_PersistentCalls:
+      m_Calls: []
+  m_ActionEvents: []
+  m_NeverAutoSwitchControlSchemes: 0
+  m_DefaultControlScheme: 
+  m_DefaultActionMap: Player
+  m_SplitScreenIndex: -1
+  m_Camera: {fileID: 330585545}
+--- !u!114 &567445715
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 567445706}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bfbccce0587857843ab386ebd4383d0e, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerController
-  speed: 20
-  cameraTransform: {fileID: 330585546}
-  mouseSensitivity: 3
-  cameraDistance: 0.1
-  cameraHeight: 1
-  minPitch: -35
-  maxPitch: 70
-  invertY: 0
-  lockCursor: 1
-  showCrosshair: 1
-  crosshairSize: 12
-  crosshairColor: {r: 0, g: 0, b: 1, a: 1}
-  crosshairFollowsMouseWhenUnlocked: 1
-  jumpForce: 5
-  groundLayers:
+--- !u!136 &567445717
+CapsuleCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 567445706}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
     serializedVersion: 2
-    m_Bits: 4294967295
-  groundCheckDistance: 1
---- !u!54 &567445712
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Radius: 0.5
+  m_Height: 2
+  m_Direction: 1
+  m_Center: {x: 0, y: 0, z: 0}
+--- !u!54 &567445718
 Rigidbody:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -838,9 +867,9 @@ Rigidbody:
   m_UseGravity: 1
   m_IsKinematic: 0
   m_Interpolate: 0
-  m_Constraints: 80
+  m_Constraints: 0
   m_CollisionDetection: 0
---- !u!114 &567445713
+--- !u!114 &567445719
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -849,13 +878,23 @@ MonoBehaviour:
   m_GameObject: {fileID: 567445706}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: dcb8506eb77444940a05c02a0fc8a0f8, type: 3}
+  m_Script: {fileID: 11500000, guid: d536969f1a59e2141888676eb8115379, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::clampatstart
-  startHoverHeight: 5
-  clampDuration: 30
-  resnapAfterSeconds: 5
-  respawnThresholdY: -500
+  m_EditorClassIdentifier: Assembly-CSharp::PlayerController
+  speed: 5
+  cameraTransform: {fileID: 330585546}
+  mouseSensitivity: 3
+  cameraDistance: 0.1
+  cameraHeight: 1
+  minPitch: -35
+  maxPitch: 70
+  invertY: 0
+  lockCursor: 1
+  jumpForce: 5
+  groundLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  groundCheckDistance: 0.1
 --- !u!1 &832575517
 GameObject:
   m_ObjectHideFlags: 0
@@ -920,6 +959,8 @@ GameObject:
   - component: {fileID: 1565759416}
   - component: {fileID: 1565759418}
   - component: {fileID: 1565759419}
+  - component: {fileID: 1565759420}
+  - component: {fileID: 1565759421}
   m_Layer: 0
   m_Name: GameObject
   m_TagString: Untagged
@@ -964,49 +1005,17 @@ MonoBehaviour:
   seed: 12345
   maxSlope: 40
   doNotReplantIfTreesExist: 1
-  minScale: 0.15
-  maxScale: 0.22
-  enableGrowth: 1
-  baseDurationSeconds: 5
-  timeScale: 1
-  startSize: 0.2
-  growthCurve:
-    serializedVersion: 2
-    m_Curve:
-    - serializedVersion: 3
-      time: 0
-      value: 0
-      inSlope: 0
-      outSlope: 0
-      tangentMode: 0
-      weightedMode: 0
-      inWeight: 0
-      outWeight: 0
-    - serializedVersion: 3
-      time: 1
-      value: 1
-      inSlope: 0
-      outSlope: 0
-      tangentMode: 0
-      weightedMode: 0
-      inWeight: 0
-      outWeight: 0
-    m_PreInfinity: 2
-    m_PostInfinity: 2
-    m_RotationOrder: 4
-  updatesPerGrowth: 8
-  spawnFullGrownChance: 0.5
-  spawnHalfGrownChance: 0.4
-  freezeFullyGrownOnSpawn: 1
+  clearExistingFirst: 1
+  fixedTreeHeightMeters: 8
   prototypeHeightMeters: 10
   autoDetectPrototypeHeight: 1
-  minTreeHeightMeters: 8
-  maxTreeHeightMeters: 20
-  playerHeightMeters: 1.8
+  startHeightMinMeters: 1
+  startHeightMaxMeters: 15
   widthToHeightRatioRange: {x: 0.7, y: 1.1}
-  onlyGrowNewTerrains: 1
-  freezeWhenComplete: 1
-  clearExistingFirst: 1
+  convertOnPlant: 1
+  convertDelaySeconds: 0.5
+  plantDelaySeconds: 0.5
+  placementSnap: 0.5
 --- !u!114 &1565759413
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1108,20 +1117,204 @@ MonoBehaviour:
   m_GameObject: {fileID: 1565759410}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: ab4ee6725a229d540af5d571aaef7440, type: 3}
+  m_Script: {fileID: 11500000, guid: 04f1a955fcce3164a99b7452edcb306f, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TerrainCutPreview
-  playerCamera: {fileID: 330585545}
-  highlightMaterial: {fileID: 0}
+  m_EditorClassIdentifier: Assembly-CSharp::HoleRingPlacer
+  highlightSource: {fileID: 1693503341}
+  fallbackResolution: 8
+  bottomOffsetWorld: 0.002
+  verticalOffsetWorld: 0
+  meshMaterial: {fileID: 2100000, guid: a3ad6074cb869e743b50395b0dd25352, type: 2}
+  addMeshCollider: 1
+  autoSync: 1
+  syncInterval: 1
+  maxCreationsPerFrame: 32
+  maxDistanceToCreate: 0
+  useHighlightResolution: 1
+  orderingCenter: {fileID: 567445710}
+  persistBlocked: 0
+--- !u!114 &1565759420
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1565759410}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 70a5d94ba3412464bb79f131833b66a4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DownwardSphereSpawner
+  centerTransform: {fileID: 567445710}
+  spawnRadiusCells: 10
+  highlightSource: {fileID: 1693503341}
+  tileSide: 1
+  useLowestTerrainAsBottom: 1
+  worldBottomY: 0
+  maxCreatesPerFrame: 200
+  speedupFactor: 10
+  updateInterval: 1
   fillMaterial: {fileID: 2100000, guid: a3ad6074cb869e743b50395b0dd25352, type: 2}
-  placeDownOffset: 1
-  blockHeight: 1
-  brushCells: 1
-  autoPopulateUnderTiles: 1
-  populateInterval: 1
-  populateRadius: 6
-  downLayers: 5
-  cleanupDistance: 25
+--- !u!114 &1565759421
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1565759410}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: be488e7a056d49345bd62f25b1f6733f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::spawncolectiblesrandomlyonspawndterain5fubflutingupanddown
+  spawnPerTerrain: 2000
+  spawnDelay: 0.05
+  spawnYOffset: 2
+  shapeMaterials:
+  - {fileID: 2100000, guid: bf8c496b5635d844d8d6f0b6ed04b6ba, type: 2}
+  - {fileID: 2100000, guid: a3ad6074cb869e743b50395b0dd25352, type: 2}
+  - {fileID: 2100000, guid: f4af10e96a7ea354084ccd66598beddd, type: 2}
+  - {fileID: 2100000, guid: d8c6d46c393ad8941a0825bad1e6ba85, type: 2}
+  - {fileID: 2100000, guid: 405b9ff318b139d478492b258cc6f606, type: 2}
+  itemScale: 1
+  removeCollider: 1
+  addBobbing: 1
+  destroyOnPlayerCollision: 1
+  playerTag: Player
+  collisionRadius: 0.5
+--- !u!1 &1693503340
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1693503344}
+  - component: {fileID: 1693503343}
+  - component: {fileID: 1693503342}
+  - component: {fileID: 1693503341}
+  - component: {fileID: 1693503345}
+  m_Layer: 0
+  m_Name: Simplehighlight
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1693503341
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1693503340}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f5f1b28bef005284989695c780d38303, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Simplehighlight
+  cursorCamera: {fileID: 330585545}
+  crosshairRect: {fileID: 0}
+  crosshairTag: Crosshair
+  bottomOffsetWorld: 0.1
+  highlightMaterial: {fileID: 2100000, guid: bf8c496b5635d844d8d6f0b6ed04b6ba, type: 2}
+  verticalOffsetWorld: 0
+  meshResolution: 8
+  useMeshCollider: 0
+  createOnStart: 1
+  debugLogs: 1
+  enableHighlight: 1
+--- !u!23 &1693503342
+MeshRenderer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1693503340}
+  m_Enabled: 1
+  m_CastShadows: 1
+  m_ReceiveShadows: 1
+  m_DynamicOccludee: 1
+  m_StaticShadowCaster: 0
+  m_MotionVectors: 1
+  m_LightProbeUsage: 1
+  m_ReflectionProbeUsage: 1
+  m_RayTracingMode: 2
+  m_RayTraceProcedural: 0
+  m_RayTracingAccelStructBuildFlagsOverride: 0
+  m_RayTracingAccelStructBuildFlags: 1
+  m_SmallMeshCulling: 1
+  m_ForceMeshLod: -1
+  m_MeshLodSelectionBias: 0
+  m_RenderingLayerMask: 1
+  m_RendererPriority: 0
+  m_Materials:
+  - {fileID: 0}
+  m_StaticBatchInfo:
+    firstSubMesh: 0
+    subMeshCount: 0
+  m_StaticBatchRoot: {fileID: 0}
+  m_ProbeAnchor: {fileID: 0}
+  m_LightProbeVolumeOverride: {fileID: 0}
+  m_ScaleInLightmap: 1
+  m_ReceiveGI: 1
+  m_PreserveUVs: 0
+  m_IgnoreNormalsForChartDetection: 0
+  m_ImportantGI: 0
+  m_StitchLightmapSeams: 1
+  m_SelectedEditorRenderState: 3
+  m_MinimumChartSize: 4
+  m_AutoUVMaxDistance: 0.5
+  m_AutoUVMaxAngle: 89
+  m_LightmapParameters: {fileID: 0}
+  m_GlobalIlluminationMeshLod: 0
+  m_SortingLayerID: 0
+  m_SortingLayer: 0
+  m_SortingOrder: 0
+  m_AdditionalVertexStreams: {fileID: 0}
+--- !u!33 &1693503343
+MeshFilter:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1693503340}
+  m_Mesh: {fileID: 0}
+--- !u!4 &1693503344
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1693503340}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 763.98315, y: 0, z: 571.6156}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1693503345
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1693503340}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c62190c72211f52488263cd21296b8b3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CrosshairUI
+  enabledAtStart: 1
+  size: 30
+  color: {r: 0, g: 0, b: 0, a: 1}
+  followMouseWhenUnlocked: 1
+  uiCamera: {fileID: 330585545}
+  offsetX: 0
+  offsetY: 0
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0
@@ -1130,3 +1323,5 @@ SceneRoots:
   - {fileID: 832575519}
   - {fileID: 567445710}
   - {fileID: 1565759415}
+  - {fileID: 330585546}
+  - {fileID: 1693503344}

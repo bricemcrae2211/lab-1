@@ -13,6 +13,7 @@ GameObject:
   - component: {fileID: 5386343911562862854}
   - component: {fileID: 8760125181523336681}
   - component: {fileID: 3133265581274284235}
+  - component: {fileID: -5543580856234013197}
   m_Layer: 0
   m_Name: SampleTree1
   m_TagString: Untagged
@@ -123,6 +124,25 @@ MeshCollider:
   m_Convex: 1
   m_CookingOptions: -1
   m_Mesh: {fileID: 5929294273151477732, guid: f139f38e8a844de4fa5b3bd2d58c760d, type: 3}
+--- !u!114 &-5543580856234013197
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3400143137919518428}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3eeb41b9644912140b0628c2442a6418, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::treegrower
+  growPerSecond: 0.00001
+  widthFactor: 0.1
+  useUnscaledTime: 1
+  minHeightMeters: 2.7830553
+  maxHeightMeters: 13.713379
+  usePlacementAsStart: 1
+  enabledGrowth: 1
 --- !u!21 &-8272163748230262780
 Material:
   serializedVersion: 8

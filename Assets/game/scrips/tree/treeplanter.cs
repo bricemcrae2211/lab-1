@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using Assets.game.scrips; // for TerrainSpawnWatcher
@@ -6,7 +7,7 @@ using Assets.game.scrips; // for TerrainSpawnWatcher
 public class treeplanter : MonoBehaviour
 {
     [Header("Tree Prefab (used as Terrain Tree Prototype)")]
-    [Tooltip("Assign a tree prefab (SpeedTree or mesh). For collisions: prefab should have a collider or SpeedTree 'Has Collider'.")]
+    [Tooltip("Assign a tree prefab (mesh).")]
     public GameObject treePrefab;
 
     [Header("Placement Count")]
@@ -14,7 +15,7 @@ public class treeplanter : MonoBehaviour
     public bool randomizeCount = true;
     [Min(0)] public int minCount = 0;
     [Min(0)] public int maxCount = 250;
-    [Min(0)] public int count = 200; // used when randomizeCount = false
+    [Min(0)] public int count = 200;
 
     [Header("Random / Filters")]
     [Tooltip("Base seed. Per-chunk seed is derived from this + terrain id/position. Set -1 for non-deterministic.")]
@@ -23,197 +24,72 @@ public class treeplanter : MonoBehaviour
     [Range(0f, 90f)] public float maxSlope = 40f;
 
     [Header("Planting Policy")]
-    [Tooltip("If true and trees already exist on the terrain, skip planting and only grow them (unless Clear Existing First is true).")]
+    [Tooltip("If true and trees already exist on the terrain, skip planting.")]
     public bool doNotReplantIfTreesExist = true;
+    [Tooltip("Clear existing tree instances before planting on each terrain.")]
+    public bool clearExistingFirst = true;
 
-    [Header("Legacy Static Scale (ignored by growth)")]
-    [Range(0.05f, 1.0f)] public float minScale = 0.15f;
-    [Range(0.05f, 1.0f)] public float maxScale = 0.22f;
-
-    [Header("Growth (all trees, one controller)")]
-    [Tooltip("Enable runtime growth for terrain trees.")]
-    public bool enableGrowth = true;
-
-    [Tooltip("Base time to reach full size at Time Scale = 1 (seconds).")]
-    public float baseDurationSeconds = 5f;
-
-    [Tooltip("Duration multiplier: 1 = 5s, 60 = ~5 minutes, etc.")]
-    [Min(1f)] public float timeScale = 1f;
-
-    [Tooltip("Starting size as a fraction of per-tree final size (fallback when not using spawn mix).")]
-    [Range(0f, 1f)] public float startSize = 0.2f;
-
-    [Tooltip("Easing from start to final.")]
-    public AnimationCurve growthCurve = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
-
-    [Header("Ticking (fixed number of updates)")]
-    [Tooltip("Exactly this many updates will be applied over the whole growth, regardless of duration/timeScale.")]
-    [Min(1)] public int updatesPerGrowth = 8;
-
-    [Header("Initial spawn mix")]
-    [Tooltip("Chance that a planted tree starts fully grown (0..1).")]
-    [Range(0f, 1f)] public float spawnFullGrownChance = 0.5f;
-    [Tooltip("Chance that a planted tree starts half grown (0..1).")]
-    [Range(0f, 1f)] public float spawnHalfGrownChance = 0.4f;
-    [Tooltip("Freeze fully grown trees on spawn so they stay at full size forever.")]
-    public bool freezeFullyGrownOnSpawn = true;
-
-    [Header("Final size (in meters, converted to scale)")]
-    [Tooltip("Estimated prefab height used to convert meters -> scale. Auto-detected from renderers if possible.")]
+    [Header("Fixed final height (meters) — ALL TREES")]
+    [Tooltip("All planted trees will use this height (meters).")]
+    public float fixedTreeHeightMeters = 8f; // user requested all same minimal height
+    [Tooltip("Assumed prefab height (meters) used to convert meters -> terrain scale.")]
     public float prototypeHeightMeters = 10f;
     public bool autoDetectPrototypeHeight = true;
 
-    [Tooltip("Minimum/Maximum final tree height in meters. Will be clamped >= player height.")]
-    public float minTreeHeightMeters = 8f;
-    public float maxTreeHeightMeters = 20f;
+    [Header("Start height (meters)")]
+    [Tooltip("Trees will be planted at a random start height in this range (meters).")]
+    public float startHeightMinMeters = 1f;
+    public float startHeightMaxMeters = 15f;
 
-    [Tooltip("Assumed player height in meters. Trees will end taller than this.")]
-    public float playerHeightMeters = 1.8f;
+    [Header("Width/height")]
+    [Tooltip("Width/height ratio used for planted trees (single fixed value computed from this range).")]
+    public Vector2 widthToHeightRatioRange = new Vector2(0.9f, 0.9f);
 
-    [Tooltip("Width/height ratio range. 1 = same width and height scale.")]
-    public Vector2 widthToHeightRatioRange = new Vector2(0.7f, 1.1f);
+    [Header("Conversion")]
+    [Tooltip("Convert planted terrain instances to independent GameObjects under 'trees' root after planting.")]
+    public bool convertOnPlant = true;
+    [Tooltip("Delay after planting before converting (seconds).")]
+    public float convertDelaySeconds = 0.5f;
 
-    [Header("Attach/run policy")]
-    [Tooltip("If true, do NOT touch existing terrains on enable; only process newly spawned terrains.")]
-    public bool onlyGrowNewTerrains = true;
+    [Header("Timing")]
+    [Tooltip("Delay before planting trees (seconds).")]
+    public float plantDelaySeconds = 0.5f;
 
-    [Tooltip("When growth finishes, mark and keep trees frozen forever.")]
-    public bool freezeWhenComplete = true;
-
-    [Tooltip("Clear existing tree instances before planting on each terrain.")]
-    public bool clearExistingFirst = true;
+    [Header("Placement Deduplication")]
+    [Tooltip("Quantize X/Z positions to this grid when remembering placed trees.")]
+    [Min(0.01f)] public float placementSnap = 0.5f;
 
     // Per-instance (when attached on a Terrain)
     Terrain terrain;
     TerrainData data;
 
-    // Growth runtime (fixed-tick schedule)
-    float _growthStartTime;
-    int _lastTickIndex = -1;
-    bool _growing;
-
-    // Encoding of per-tree final sizes into lightmapColor channels
-    // We encode finalHeightScale in .r, finalWidthScale in .g, tag in .b (>= tagThreshold), stagger in .a (0..1).
-    const float encodeMaxScale = 10f; // supports up to 10x prototype size
-    const float tagValue = 0.8f;
-    const float tagThreshold = 0.7f;
-
-    // Frozen flag encoding (persist across reload)
-    const float freezeTag = 0.98f; // lightmapColor.b >= freezeTag => frozen terrain
-    const float freezeThreshold = 0.95f;
+    // In-memory cache of already-placed tree positions (quantized)
+    readonly HashSet<long> _placedPositionKeys = new HashSet<long>();
 
     void Awake()
     {
         terrain = GetComponent<Terrain>();
         data = terrain != null ? terrain.terrainData : null;
         if (autoDetectPrototypeHeight) TryDetectPrototypeHeight();
+        PopulatePlacedFromExisting();
     }
 
     void OnEnable()
     {
-        // React to newly spawned terrains only
         TerrainSpawnWatcher.TerrainSpawned += OnTerrainSpawned;
 
-        // Optionally process existing terrains on enable (disabled by default)
-        if (!onlyGrowNewTerrains && terrain != null && data != null)
-            GrowExistingOrPlant();
+        // If attached to a terrain, start planting immediately (respect ShouldSkipPlanting)
+        if (terrain != null && data != null)
+            StartPlantingSequence();
     }
 
     void OnDisable()
     {
         TerrainSpawnWatcher.TerrainSpawned -= OnTerrainSpawned;
+        StopAllCoroutines();
     }
 
-    void Update()
-    {
-        if (!enableGrowth || terrain == null || data == null) return;
-        if (!_growing) return;
-
-        // Compute progress from elapsed time; tick index derived from progress.
-        float effectiveDuration = Mathf.Max(0.01f, baseDurationSeconds * Mathf.Max(1f, timeScale));
-        float elapsed = Time.time - _growthStartTime;
-        float t = Mathf.Clamp01(elapsed / effectiveDuration);
-        float k = Mathf.Clamp01(growthCurve.Evaluate(t));
-
-        // Determine which tick we should be at: 0..updatesPerGrowth-1.
-        int totalTicks = Mathf.Max(1, updatesPerGrowth);
-        int tickIndex = Mathf.Clamp(Mathf.FloorToInt(t * totalTicks), 0, totalTicks - 1);
-
-        // Only act when the next tick boundary is crossed
-        if (tickIndex <= _lastTickIndex && t < 1f) return;
-        _lastTickIndex = tickIndex;
-
-        var instances = data.treeInstances;
-        bool anyChange = false;
-
-        for (int i = 0; i < instances.Length; i++)
-        {
-            var ti = instances[i];
-
-            // Skip frozen
-            Color lmRead = ti.lightmapColor;
-            if (lmRead.b >= freezeThreshold)
-                continue;
-
-            float finalH, finalW, stagger;
-            bool hadEncoding = DecodeFinalScales(lmRead, out finalH, out finalW, out stagger);
-            if (!hadEncoding)
-            {
-                // Not encoded (pre-existing trees). Generate deterministic target from position.
-                float stableRand = StableRand01(ti.position);
-                float targetHeightMeters = Mathf.Lerp(minTreeHeightMeters, maxTreeHeightMeters, stableRand);
-                targetHeightMeters = Mathf.Max(targetHeightMeters, playerHeightMeters + 0.5f);
-                float finalHeightScale = Mathf.Clamp(targetHeightMeters / Mathf.Max(0.001f, prototypeHeightMeters), 0.01f, encodeMaxScale);
-                float ratio = Mathf.Lerp(widthToHeightRatioRange.x, widthToHeightRatioRange.y, 1f - stableRand);
-                float finalWidthScale = Mathf.Clamp(finalHeightScale * ratio, 0.01f, encodeMaxScale);
-
-                ti.lightmapColor = EncodeFinalScales(finalHeightScale, finalWidthScale, stableRand);
-                instances[i] = ti;
-                finalH = finalHeightScale;
-                finalW = finalWidthScale;
-                lmRead = ti.lightmapColor;
-            }
-
-            // Use current size as the starting factor to avoid shrink/pop
-            float startFactorH = Mathf.Clamp01(ti.heightScale / Mathf.Max(0.001f, finalH));
-            float startFactorW = Mathf.Clamp01(ti.widthScale / Mathf.Max(0.001f, finalW));
-
-            // Small per-tree time offset for variety
-            float kStaggered = Mathf.Clamp01(k * (0.85f + 0.3f * (stagger - 0.5f)));
-
-            float currentH = Mathf.Lerp(finalH * startFactorH, finalH, kStaggered);
-            float currentW = Mathf.Lerp(finalW * startFactorW, finalW, kStaggered);
-
-            if (Mathf.Abs(ti.heightScale - currentH) > 0.0001f || Mathf.Abs(ti.widthScale - currentW) > 0.0001f)
-            {
-                ti.heightScale = currentH;
-                ti.widthScale = currentW;
-                instances[i] = ti;
-                anyChange = true;
-            }
-
-            // Freeze at completion
-            if (freezeWhenComplete && t >= 1f && lmRead.b < freezeThreshold)
-            {
-                Color lm = ti.lightmapColor;
-                lm.b = freezeTag;
-                ti.lightmapColor = lm;
-                instances[i] = ti;
-                anyChange = true;
-            }
-        }
-
-        if (anyChange)
-        {
-            data.treeInstances = instances;
-            terrain.Flush();
-        }
-
-        if (t >= 1f)
-        {
-            _growing = false;
-        }
-    }
+    void Update() { }
 
     void OnTerrainSpawned(Terrain t)
     {
@@ -224,33 +100,111 @@ public class treeplanter : MonoBehaviour
         {
             var clone = t.gameObject.AddComponent<treeplanter>();
             CopySettingsTo(clone);
-            clone.GrowExistingOrPlant();
+            clone.StartPlantingSequence();
         }
         else
         {
             CopySettingsTo(existing);
-            existing.GrowExistingOrPlant();
+            existing.StartPlantingSequence();
         }
     }
 
-    void GrowExistingOrPlant()
+    public void StartPlantingSequence()
     {
         if (terrain == null || data == null) return;
+        StartCoroutine(PlantOnlyCoroutine(terrain));
+    }
 
-        if (IsTerrainFrozen())
+    IEnumerator PlantOnlyCoroutine(Terrain t)
+    {
+        if (t == null || t.terrainData == null) yield break;
+
+        yield return new WaitForSeconds(Mathf.Max(0f, plantDelaySeconds));
+
+        if (ShouldSkipPlanting()) yield break;
+
+        var td = t.terrainData;
+        System.Random rng = CreatePerChunkRng(t);
+        Vector3 size = td.size;
+        Vector3 tPos = t.transform.position;
+
+        int perChunkCount = randomizeCount
+            ? Mathf.Clamp(RandomFromSeedRange(t, minCount, Mathf.Max(minCount, maxCount) + 1), minCount, Mathf.Max(minCount, maxCount))
+            : count;
+
+        int protoIndex = EnsurePrototype(treePrefab);
+
+        List<TreeInstance> instances = new List<TreeInstance>();
+        if (!clearExistingFirst)
+            instances.AddRange(td.treeInstances);
+
+        int placed = 0;
+        int safety = 0;
+        int target = perChunkCount;
+
+        // target final meters for ALL trees (user requested)
+        float finalMeters = Mathf.Max(0.01f, fixedTreeHeightMeters);
+        float finalHeightScale = Mathf.Clamp(finalMeters / Mathf.Max(0.001f, prototypeHeightMeters), 0.01f, 10f);
+        float ratio = (widthToHeightRatioRange.x + widthToHeightRatioRange.y) * 0.5f;
+        float finalWidthScale = Mathf.Clamp(finalHeightScale * ratio, 0.01f, 10f);
+
+        while (placed < target && safety < Mathf.Max(1, target) * 100)
         {
-            _growing = false;
-            return;
+            safety++;
+
+            float lx = (float)rng.NextDouble() * size.x;
+            float lz = (float)rng.NextDouble() * size.z;
+
+            float normX = lx / size.x;
+            float normZ = lz / size.z;
+
+            Vector3 normal = td.GetInterpolatedNormal(normX, normZ);
+            float slopeDeg = Vector3.Angle(normal, Vector3.up);
+            if (slopeDeg > maxSlope) continue;
+
+            Vector3 worldPos = new Vector3(tPos.x + lx, 0f, tPos.z + lz);
+            float worldY = t.SampleHeight(worldPos) + tPos.y;
+            float normY = Mathf.InverseLerp(tPos.y, tPos.y + size.y, worldY);
+
+            long key = QuantizedKey(worldPos);
+            if (_placedPositionKeys.Contains(key)) continue;
+
+            // start height chosen randomly in configured range (meters)
+            float startMeters = Mathf.Lerp(startHeightMinMeters, startHeightMaxMeters, (float)rng.NextDouble());
+            float startHeightScale = Mathf.Clamp(startMeters / Mathf.Max(0.001f, prototypeHeightMeters), 0.01f, 10f);
+            float startWidthScale = Mathf.Clamp(startHeightScale * ratio, 0.01f, 10f);
+
+            TreeInstance ti = new TreeInstance
+            {
+                position = new Vector3(normX, normY, normZ),
+                widthScale = startWidthScale,
+                heightScale = startHeightScale,
+                rotation = (float)rng.NextDouble() * Mathf.PI * 2f,
+                color = Color.white,
+                lightmapColor = Color.white,
+                prototypeIndex = protoIndex
+            };
+
+            instances.Add(ti);
+            _placedPositionKeys.Add(key);
+            placed++;
         }
 
-        if (ShouldSkipPlanting())
-        {
-            BeginGrowth();
-            return;
-        }
+        td.treeInstances = instances.ToArray();
+        t.Flush();
+        Debug.Log($"treeplanter: Planted {placed} trees on '{t.name}' (terrain instances).");
 
-        PlantTrees();
-        BeginGrowth();
+        if (convertOnPlant && td.treeInstances != null && td.treeInstances.Length > 0)
+        {
+            yield return new WaitForSeconds(Mathf.Max(0f, convertDelaySeconds));
+
+            var toConvert = new List<TreeInstance>(td.treeInstances);
+            ConvertInstancesToGameObjects(t, toConvert);
+
+            td.treeInstances = new TreeInstance[0];
+            t.Flush();
+            Debug.Log($"treeplanter: Converted planted trees on '{t.name}' to GameObjects and cleared terrain instances.");
+        }
     }
 
     bool ShouldSkipPlanting()
@@ -274,166 +228,51 @@ public class treeplanter : MonoBehaviour
 
         target.doNotReplantIfTreesExist = doNotReplantIfTreesExist;
 
-        target.minScale = minScale;
-        target.maxScale = maxScale;
+        target.clearExistingFirst = clearExistingFirst;
 
-        target.enableGrowth = enableGrowth;
-        target.baseDurationSeconds = baseDurationSeconds;
-        target.timeScale = timeScale;
-        target.startSize = startSize;
-        target.growthCurve = growthCurve;
-
-        target.updatesPerGrowth = updatesPerGrowth;
-
-        target.spawnFullGrownChance = spawnFullGrownChance;
-        target.spawnHalfGrownChance = spawnHalfGrownChance;
-        target.freezeFullyGrownOnSpawn = freezeFullyGrownOnSpawn;
+        target.fixedTreeHeightMeters = fixedTreeHeightMeters;
 
         target.prototypeHeightMeters = prototypeHeightMeters;
         target.autoDetectPrototypeHeight = autoDetectPrototypeHeight;
-        target.minTreeHeightMeters = minTreeHeightMeters;
-        target.maxTreeHeightMeters = maxTreeHeightMeters;
-        target.playerHeightMeters = playerHeightMeters;
         target.widthToHeightRatioRange = widthToHeightRatioRange;
 
-        target.onlyGrowNewTerrains = onlyGrowNewTerrains;
-        target.freezeWhenComplete = freezeWhenComplete;
+        target.convertOnPlant = convertOnPlant;
+        target.convertDelaySeconds = convertDelaySeconds;
 
-        target.clearExistingFirst = clearExistingFirst;
+        target.placementSnap = placementSnap;
+        target.plantDelaySeconds = plantDelaySeconds;
+
+        target.startHeightMinMeters = startHeightMinMeters;
+        target.startHeightMaxMeters = startHeightMaxMeters;
     }
 
-    [ContextMenu("Plant Trees Now (this terrain)")]
-    public void PlantTrees()
+    void PopulatePlacedFromExisting()
     {
-        if (terrain == null || data == null)
+        _placedPositionKeys.Clear();
+        var root = GameObject.Find("trees");
+        if (root == null) return;
+        var allTransforms = root.GetComponentsInChildren<Transform>(true);
+        foreach (var tr in allTransforms)
         {
-            return;
-        }
-
-        if (!clearExistingFirst && doNotReplantIfTreesExist && data.treeInstanceCount > 0)
-        {
-            Debug.Log($"treeplanter: Skipping planting on '{terrain.name}' (existing trees detected).", terrain);
-            return;
-        }
-
-        if (treePrefab == null)
-        {
-            Debug.LogWarning("treeplanter: Assign a treePrefab in the Inspector or set prototypeHeightMeters manually.", this);
-            return;
-        }
-
-        if (autoDetectPrototypeHeight) TryDetectPrototypeHeight();
-
-        int perChunkCount = randomizeCount
-            ? Mathf.Clamp(RandomFromSeedRange(terrain, minCount, Mathf.Max(minCount, maxCount) + 1), minCount, Mathf.Max(minCount, maxCount))
-            : count;
-
-        int protoIndex = EnsurePrototype(treePrefab);
-
-        List<TreeInstance> instances = new List<TreeInstance>();
-        if (!clearExistingFirst)
-            instances.AddRange(data.treeInstances);
-
-        System.Random rng = CreatePerChunkRng(terrain);
-
-        Vector3 size = data.size;
-        Vector3 tPos = terrain.transform.position;
-
-        int placed = 0;
-        int safety = 0;
-        int target = perChunkCount;
-
-        float minMeters = Mathf.Max(minTreeHeightMeters, playerHeightMeters + 0.5f);
-        float maxMeters = Mathf.Max(minMeters + 0.1f, maxTreeHeightMeters);
-
-        bool frozenTerrain = IsTerrainFrozen();
-
-        while (placed < target && safety < Mathf.Max(1, target) * 50)
-        {
-            safety++;
-
-            float lx = (float)rng.NextDouble() * size.x;
-            float lz = (float)rng.NextDouble() * size.z;
-
-            float normX = lx / size.x;
-            float normZ = lz / size.z;
-
-            Vector3 normal = data.GetInterpolatedNormal(normX, normZ);
-            float slopeDeg = Vector3.Angle(normal, Vector3.up);
-            if (slopeDeg > maxSlope)
-                continue;
-
-            Vector3 worldPos = new Vector3(tPos.x + lx, 0f, tPos.z + lz);
-            float worldY = terrain.SampleHeight(worldPos) + tPos.y;
-
-            float normY = Mathf.InverseLerp(tPos.y, tPos.y + size.y, worldY);
-
-            float finalMeters = Mathf.Lerp(minMeters, maxMeters, (float)rng.NextDouble());
-            float finalHeightScale = Mathf.Clamp(finalMeters / Mathf.Max(0.001f, prototypeHeightMeters), 0.01f, encodeMaxScale);
-            float ratio = Mathf.Lerp(widthToHeightRatioRange.x, widthToHeightRatioRange.y, (float)rng.NextDouble());
-            float finalWidthScale = Mathf.Clamp(finalHeightScale * ratio, 0.01f, encodeMaxScale);
-
-            // Choose start factor: mostly full or half grown
-            float startFactor;
-            if (frozenTerrain)
+            if (tr == null) continue;
+            var n = tr.gameObject.name;
+            if (n.StartsWith("Tree_") || n.StartsWith("ConvertedTree_"))
             {
-                startFactor = 1f; // frozen terrains always spawn at full size
+                _placedPositionKeys.Add(QuantizedKey(tr.position));
             }
-            else
-            {
-                float pFull = Mathf.Clamp01(spawnFullGrownChance);
-                float pHalf = Mathf.Clamp01(spawnHalfGrownChance);
-                float r = (float)rng.NextDouble();
-                if (r < pFull)
-                    startFactor = 1f;
-                else if (r < pFull + pHalf)
-                    startFactor = 0.5f;
-                else
-                    startFactor = Mathf.Clamp01(startSize); // fallback small start
-            }
-
-            float startH = finalHeightScale * startFactor;
-            float startW = finalWidthScale * startFactor;
-
-            float stagger = (float)rng.NextDouble();
-
-            Color lm = EncodeFinalScales(finalHeightScale, finalWidthScale, stagger);
-            if (frozenTerrain || (freezeFullyGrownOnSpawn && startFactor >= 0.999f))
-                lm.b = freezeTag; // mark frozen if spawned full-grown
-
-            TreeInstance ti = new TreeInstance
-            {
-                position = new Vector3(normX, normY, normZ),
-                widthScale = startW,
-                heightScale = startH,
-                rotation = (float)rng.NextDouble() * Mathf.PI * 2f, // radians
-                color = Color.white,
-                lightmapColor = lm,
-                prototypeIndex = protoIndex
-            };
-
-            instances.Add(ti);
-            placed++;
         }
-
-        data.treeInstances = instances.ToArray();
-        terrain.Flush();
-
-        Debug.Log($"treeplanter: Planted {placed} trees on '{terrain.name}' (target {target}). Prototypes: {data.treePrototypes.Length}", terrain);
     }
 
-    [ContextMenu("Begin Growth")]
-    public void BeginGrowth()
+    long QuantizedKey(Vector3 worldPos)
     {
-        if (!enableGrowth || terrain == null || data == null) { _growing = false; return; }
-        if (IsTerrainFrozen()) { _growing = false; return; }
-        _growthStartTime = Time.time;
-        _lastTickIndex = -1;
-        _growing = true;
+        int xi = Mathf.RoundToInt(worldPos.x / Mathf.Max(placementSnap, 0.0001f));
+        int zi = Mathf.RoundToInt(worldPos.z / Mathf.Max(placementSnap, 0.0001f));
+        return ((long)xi << 32) ^ (uint)zi;
     }
 
     int EnsurePrototype(GameObject prefab)
     {
+        if (data == null) return 0;
         var protos = new List<TreePrototype>(data.treePrototypes);
         for (int i = 0; i < protos.Count; i++)
         {
@@ -446,10 +285,81 @@ public class treeplanter : MonoBehaviour
         return protos.Count - 1;
     }
 
+    void ConvertInstancesToGameObjects(Terrain t, List<TreeInstance> instances)
+    {
+        if (t == null || t.terrainData == null || instances == null || instances.Count == 0) return;
+        var td = t.terrainData;
+
+        var treesRoot = GetOrCreateTreesRoot();
+        string terrainGroupName = $"Trees_{t.name}_{t.GetInstanceID()}";
+        var terrainGroupTransform = treesRoot.transform.Find(terrainGroupName);
+        GameObject terrainGroupGO;
+        if (terrainGroupTransform == null)
+        {
+            terrainGroupGO = new GameObject(terrainGroupName);
+            terrainGroupGO.transform.SetParent(treesRoot.transform, worldPositionStays: true);
+            terrainGroupGO.transform.position = Vector3.zero;
+        }
+        else terrainGroupGO = terrainGroupTransform.gameObject;
+
+        int created = 0;
+        for (int i = 0; i < instances.Count; i++)
+        {
+            var ti = instances[i];
+
+            GameObject protoPrefab = null;
+            var protos = td.treePrototypes;
+            if (protos != null && ti.prototypeIndex >= 0 && ti.prototypeIndex < protos.Length)
+                protoPrefab = protos[ti.prototypeIndex].prefab;
+            if (protoPrefab == null) protoPrefab = treePrefab;
+            if (protoPrefab == null) continue;
+
+            Vector3 worldPos = new Vector3(
+                t.transform.position.x + ti.position.x * td.size.x,
+                t.transform.position.y + ti.position.y * td.size.y,
+                t.transform.position.z + ti.position.z * td.size.z
+            );
+
+            var go = Instantiate(protoPrefab, worldPos, Quaternion.Euler(0f, ti.rotation * Mathf.Rad2Deg, 0f), terrainGroupGO.transform);
+            go.name = $"Tree_{t.GetInstanceID()}_{created}";
+
+            // set placed (start) scale based on instance width/heightScale (these were set to start scales above)
+            Vector3 baseScale = protoPrefab.transform.localScale;
+            Vector3 instanceScale = new Vector3(ti.widthScale, ti.heightScale, ti.widthScale);
+            go.transform.localScale = new Vector3(baseScale.x * instanceScale.x, baseScale.y * instanceScale.y, baseScale.z * instanceScale.z);
+
+            // Configure treegrower so it uses the placed scale as start and grows to fixedTreeHeightMeters
+            var grower = go.GetComponent<treegrower>();
+            if (grower == null) grower = go.AddComponent<treegrower>();
+
+            // apply runtime settings: configure grower so it grows to the planner's final local-scales
+            // compute final scales used by planter for "final" size (same logic as planting)
+            float finalMeters = Mathf.Max(0.01f, fixedTreeHeightMeters);
+            float finalHeightScale = Mathf.Clamp(finalMeters / Mathf.Max(0.001f, prototypeHeightMeters), 0.01f, 10f);
+            float ratioFinal = (widthToHeightRatioRange.x + widthToHeightRatioRange.y) * 0.5f;
+            float finalWidthScale = Mathf.Clamp(finalHeightScale * ratioFinal, 0.01f, 10f);
+            // pass prefab local scale and final scales so grower computes its target localScale and grows toward it
+            grower.SetPlannerTargetLocalScale(baseScale, finalHeightScale, finalWidthScale);
+
+            _placedPositionKeys.Add(QuantizedKey(go.transform.position));
+            created++;
+        }
+
+        Debug.Log($"treeplanter: Converted {created} trees from terrain '{t.name}' to GameObjects under '{treesRoot.name}/{terrainGroupName}'.");
+    }
+
+    GameObject GetOrCreateTreesRoot()
+    {
+        var root = GameObject.Find("trees");
+        if (root != null) return root;
+        root = new GameObject("trees");
+        root.transform.position = Vector3.zero;
+        return root;
+    }
+
     System.Random CreatePerChunkRng(Terrain t)
     {
         if (seed < 0) return new System.Random();
-
         unchecked
         {
             int h = 17;
@@ -479,61 +389,4 @@ public class treeplanter : MonoBehaviour
             prototypeHeightMeters = Mathf.Max(0.1f, b.size.y);
         }
     }
-
-    static Color EncodeFinalScales(float finalHeightScale, float finalWidthScale, float stagger01)
-    {
-        float r = Mathf.Clamp01(finalHeightScale / encodeMaxScale);
-        float g = Mathf.Clamp01(finalWidthScale / encodeMaxScale);
-        float b = tagValue; // tag
-        float a = Mathf.Clamp01(stagger01);
-        return new Color(r, g, b, a);
-    }
-
-    static bool DecodeFinalScales(Color lm, out float finalHeightScale, out float finalWidthScale, out float stagger01)
-    {
-        if (lm.b < tagThreshold)
-        {
-            finalHeightScale = 0f; finalWidthScale = 0f; stagger01 = 0f;
-            return false;
-        }
-        finalHeightScale = Mathf.Clamp(lm.r * encodeMaxScale, 0.01f, encodeMaxScale);
-        finalWidthScale = Mathf.Clamp(lm.g * encodeMaxScale, 0.01f, encodeMaxScale);
-        stagger01 = Mathf.Clamp01(lm.a);
-        return true;
-    }
-
-    static float StableRand01(Vector3 normalizedTreePos)
-    {
-        int xi = Mathf.RoundToInt(normalizedTreePos.x * 100000f);
-        int yi = Mathf.RoundToInt(normalizedTreePos.y * 100000f);
-        int zi = Mathf.RoundToInt(normalizedTreePos.z * 100000f);
-        unchecked
-        {
-            int h = 17;
-            h = h * 31 + xi;
-            h = h * 31 + yi;
-            h = h * 31 + zi;
-            h ^= (h << 13);
-            h ^= (h >> 17);
-            h ^= (h << 5);
-            uint uh = (uint)h;
-            return (uh % 100000u) / 100000f;
-        }
-    }
-
-    bool IsTerrainFrozen()
-    {
-        if (data == null || data.treeInstanceCount == 0) return false;
-        var instances = data.treeInstances;
-
-        // Terrain is frozen only if ALL trees are frozen.
-        for (int i = 0; i < instances.Length; i++)
-        {
-            Color lm = instances[i].lightmapColor;
-            if (lm.b < freezeThreshold)
-                return false; // found at least one unfrozen tree => not fully frozen
-        }
-        return true;
-    }
 }
-        

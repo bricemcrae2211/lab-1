@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.UI;
 
 [RequireComponent(typeof(Rigidbody))]
 public class PlayerController : MonoBehaviour
@@ -17,12 +16,6 @@ public class PlayerController : MonoBehaviour
     public bool invertY = false;
     public bool lockCursor = true;
 
-    [Header("UI Crosshair")]
-    public bool showCrosshair = true;
-    public float crosshairSize = 12f;
-    public Color crosshairColor = Color.black;
-    public bool crosshairFollowsMouseWhenUnlocked = true;
-
     [Header("Jumping")]
     public float jumpForce = 5f;
     public LayerMask groundLayers = ~0; // What is considered ground for jumping (default: everything)
@@ -37,10 +30,6 @@ public class PlayerController : MonoBehaviour
     float pitch;
     float hInput;
     float vInput;
-
-    // Crosshair runtime refs
-    Canvas crosshairCanvas;
-    RectTransform crosshairRect;
 
     void Start()
     {
@@ -72,9 +61,6 @@ public class PlayerController : MonoBehaviour
                 if (pitch > 180f) pitch -= 360f;
             }
         }
-
-        if (showCrosshair)
-            CreateCrosshairUI();
     }
 
     void Update()
@@ -96,28 +82,6 @@ public class PlayerController : MonoBehaviour
         yaw += mouseX;
         pitch += invertY ? mouseY : -mouseY;
         pitch = Mathf.Clamp(pitch, minPitch, maxPitch);
-
-        // Crosshair position: center when locked, follow mouse when unlocked (optional)
-        if (crosshairRect != null)
-        {
-            bool locked = Cursor.lockState == CursorLockMode.Locked;
-            if (locked || !crosshairFollowsMouseWhenUnlocked)
-            {
-                crosshairRect.anchoredPosition = Vector2.zero; // center of the camera view
-            }
-            else
-            {
-                var canvasRT = (RectTransform)crosshairCanvas.transform;
-                Vector2 local;
-                RectTransformUtility.ScreenPointToLocalPointInRectangle(
-                    canvasRT,
-                    Input.mousePosition,
-                    crosshairCanvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : crosshairCanvas.worldCamera,
-                    out local
-                );
-                crosshairRect.anchoredPosition = local;
-            }
-        }
     }
 
     void LateUpdate()
@@ -152,44 +116,5 @@ public class PlayerController : MonoBehaviour
 
         Vector3 move = desired * speed;
         rb.linearVelocity = new Vector3(move.x, rb.linearVelocity.y, move.z); // correct API
-    }
-
-    void CreateCrosshairUI()
-    {
-        // Canvas
-        var canvasGO = new GameObject("CrosshairCanvas");
-        crosshairCanvas = canvasGO.AddComponent<Canvas>();
-        var scaler = canvasGO.AddComponent<CanvasScaler>();
-        canvasGO.AddComponent<GraphicRaycaster>();
-
-        // Prefer Screen Space - Camera so it’s tied to this camera’s view
-        Camera cam = cameraTransform ? cameraTransform.GetComponent<Camera>() : Camera.main;
-        if (cam != null)
-        {
-            crosshairCanvas.renderMode = RenderMode.ScreenSpaceCamera;
-            crosshairCanvas.worldCamera = cam;
-            crosshairCanvas.planeDistance = 0.5f;
-        }
-        else
-        {
-            crosshairCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        }
-
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920, 1080);
-
-        // Crosshair square (UI Image with 1x1 white sprite tinted black)
-        var imgGO = new GameObject("Crosshair");
-        imgGO.transform.SetParent(canvasGO.transform, false);
-        var image = imgGO.AddComponent<Image>();
-        Texture2D white = Texture2D.whiteTexture;
-        image.sprite = Sprite.Create(white, new Rect(0, 0, white.width, white.height), new Vector2(0.5f, 0.5f), 100f);
-        image.color = crosshairColor;
-
-        crosshairRect = image.rectTransform;
-        crosshairRect.anchorMin = crosshairRect.anchorMax = new Vector2(0.5f, 0.5f);
-        crosshairRect.pivot = new Vector2(0.5f, 0.5f);
-        crosshairRect.sizeDelta = new Vector2(crosshairSize, crosshairSize);
-        crosshairRect.anchoredPosition = Vector2.zero;
     }
 }
