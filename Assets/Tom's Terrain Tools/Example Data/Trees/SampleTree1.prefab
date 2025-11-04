@@ -12,8 +12,9 @@ GameObject:
   - component: {fileID: 8731312673889122626}
   - component: {fileID: 5386343911562862854}
   - component: {fileID: 8760125181523336681}
-  - component: {fileID: 3133265581274284235}
   - component: {fileID: -5543580856234013197}
+  - component: {fileID: -21881241326567275}
+  - component: {fileID: 1960698256459570820}
   m_Layer: 0
   m_Name: SampleTree1
   m_TagString: Untagged
@@ -102,28 +103,6 @@ MeshRenderer:
   m_SortingLayer: 0
   m_SortingOrder: 0
   m_AdditionalVertexStreams: {fileID: 0}
---- !u!64 &3133265581274284235
-MeshCollider:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 3400143137919518428}
-  m_Material: {fileID: 0}
-  m_IncludeLayers:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_ExcludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_LayerOverridePriority: 0
-  m_IsTrigger: 0
-  m_ProvidesContacts: 0
-  m_Enabled: 1
-  serializedVersion: 5
-  m_Convex: 1
-  m_CookingOptions: -1
-  m_Mesh: {fileID: 5929294273151477732, guid: f139f38e8a844de4fa5b3bd2d58c760d, type: 3}
 --- !u!114 &-5543580856234013197
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -143,6 +122,45 @@ MonoBehaviour:
   maxHeightMeters: 13.713379
   usePlacementAsStart: 1
   enabledGrowth: 1
+--- !u!114 &-21881241326567275
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3400143137919518428}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 034ac84596617994ca42b6292a5f879c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MAKETRECUTSCRIPT
+  rigidbodyMass: 50
+  initialVelocity: {x: 0, y: 0, z: 0}
+  removeCollidersAfterSeconds: 5
+  destroyAfterSeconds: 20
+--- !u!136 &1960698256459570820
+CapsuleCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3400143137919518428}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Radius: 0.69
+  m_Height: 15.875894
+  m_Direction: 1
+  m_Center: {x: -0.06, y: 7.34, z: 0.05}
 --- !u!21 &-8272163748230262780
 Material:
   serializedVersion: 8

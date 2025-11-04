@@ -120,7 +120,7 @@ public class Simplehighlight : MonoBehaviour
         if (Input.GetMouseButtonDown(0))
         {
             bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
-            ToggleHole(_currentTerrain, _currentCellX, _currentCellZ, shift);
+            PaintHoleUtility.ToggleHole(_currentTerrain, _currentCellX, _currentCellZ, shift, debugLogs);
         }
     }
 
@@ -397,39 +397,5 @@ public class Simplehighlight : MonoBehaviour
         maxZ = minZ + cellSizeZ;
 
         cellX = px; cellZ = pz;
-    }
-
-    // Replace ToggleHole(...) in Simplehighlight with this — notifies spawner via HoleToggled event.
-    void ToggleHole(Terrain terrain, int cx, int cz, bool shiftToErase = false)
-    {
-        if (terrain == null || terrain.terrainData == null) return;
-        var td = terrain.terrainData;
-        int holes = td.holesResolution;
-        if (holes <= 0) return;
-
-        int x = Mathf.Clamp(cx, 0, holes - 1);
-        int z = Mathf.Clamp(cz, 0, holes - 1);
-
-        bool[,] current;
-        try { current = td.GetHoles(x, z, 1, 1); }
-        catch { current = new bool[1, 1] { { false } }; }
-
-        bool isHole = current[0, 0];
-        bool erase = shiftToErase || isHole;
-        bool[,] outHoles = new bool[1, 1];
-        outHoles[0, 0] = !erase;
-
-        try
-        {
-            td.SetHoles(x, z, outHoles);
-            if (debugLogs) Debug.Log($"Simplehighlight: SetHoles({x},{z}) -> {outHoles[0, 0]}");
-
-            // Notify spawner / other subscribers (if present)
-            try { MeshUnderAllTerrains.HoleToggled?.Invoke(terrain, x, z, outHoles[0, 0]); } catch { }
-        }
-        catch (Exception e)
-        {
-            Debug.LogWarning($"SetHoles failed: {e.Message}");
-        }
     }
 }

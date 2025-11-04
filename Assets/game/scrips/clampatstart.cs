@@ -83,14 +83,19 @@ public class clampatstart : MonoBehaviour
         clampEndTime = Time.time + clampDuration;
     }
 
-    Terrain FindNearestTerrain(Vector3 from)
+    private Terrain FindNearestTerrain(Vector3 from)
     {
+        var active = Terrain.activeTerrains;
+        if (active == null || active.Length == 0) return null;
+
         Terrain best = null;
         float bestSqr = float.PositiveInfinity;
 
-        foreach (var t in Terrain.activeTerrains)
+        foreach (var t in active)
         {
-            if (t == null) continue;
+            // defensive: skip null entries and terrains with missing terrainData
+            if (t == null || t.terrainData == null) continue;
+
             var tp = t.transform.position;
             var sz = t.terrainData.size;
 
@@ -110,6 +115,7 @@ public class clampatstart : MonoBehaviour
                 best = t;
             }
         }
+
         return best;
     }
 

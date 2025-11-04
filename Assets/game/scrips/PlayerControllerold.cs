@@ -16,6 +16,9 @@ public class PlayerController : MonoBehaviour
     public bool invertY = false;
     public bool lockCursor = true;
 
+    [Header("Rotation")]
+    public float rotationSpeed = 10f; // how quickly the model turns to face the camera direction
+
     [Header("Jumping")]
     public float jumpForce = 5f;
     public LayerMask groundLayers = ~0; // What is considered ground for jumping (default: everything)
@@ -24,6 +27,10 @@ public class PlayerController : MonoBehaviour
     {
         return Physics.Raycast(transform.position, Vector3.down, groundCheckDistance + 0.1f, groundLayers);
     }
+
+    [Header("Runtime")]
+    [Tooltip("When false this component ignores input and will not move or rotate the camera. Useful for UI/menus.")]
+    public bool inputEnabled = true;
 
     Rigidbody rb;
     float yaw;
@@ -65,6 +72,8 @@ public class PlayerController : MonoBehaviour
 
     void Update()
     {
+        if (!inputEnabled) return;
+
         // Keyboard input
         hInput = Input.GetAxis("Horizontal");
         vInput = Input.GetAxis("Vertical");
@@ -86,6 +95,8 @@ public class PlayerController : MonoBehaviour
 
     void LateUpdate()
     {
+        if (!inputEnabled) return;
+
         // Orbit camera after all movement
         if (cameraTransform == null) return;
 
@@ -98,6 +109,8 @@ public class PlayerController : MonoBehaviour
 
     void FixedUpdate()
     {
+        if (!inputEnabled) return;
+
         // Move relative to camera yaw
         Vector3 forward, right;
         if (cameraTransform != null)
@@ -115,6 +128,28 @@ public class PlayerController : MonoBehaviour
         if (desired.sqrMagnitude > 1f) desired.Normalize();
 
         Vector3 move = desired * speed;
-        rb.linearVelocity = new Vector3(move.x, rb.linearVelocity.y, move.z); // correct API
+        rb.linearVelocity = new Vector3(move.x, rb.linearVelocity.y, move.z);
+
+        // Rotate the model to face the direction the camera is looking (projected on XZ plane).
+        // If there's no camera assigned, fall back to facing movement direction when moving.
+        Vector3 lookDir = Vector3.zero;
+        if (cameraTransform != null)
+        {
+            lookDir = cameraTransform.forward;
+            lookDir.y = 0f;
+        }
+        else if (desired.sqrMagnitude > 0.0001f)
+        {
+            lookDir = desired;
+            lookDir.y = 0f;
+        }
+
+        if (lookDir.sqrMagnitude > 0.0001f)
+        {
+            Quaternion targetRot = Quaternion.LookRotation(lookDir.normalized, Vector3.up);
+            // Use Rigidbody.MoveRotation for physics-friendly rotation (smooth with Slerp)
+            Quaternion smoothed = Quaternion.Slerp(rb.rotation, targetRot, rotationSpeed * Time.fixedDeltaTime);
+            rb.MoveRotation(smoothed);
+        }
     }
 }

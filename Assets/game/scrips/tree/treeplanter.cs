@@ -66,6 +66,9 @@ public class treeplanter : MonoBehaviour
     // In-memory cache of already-placed tree positions (quantized)
     readonly HashSet<long> _placedPositionKeys = new HashSet<long>();
 
+    // Static blocked positions (when a tree was cut) — prevents replanting at those quantized keys
+    static readonly HashSet<long> s_blockedPositionKeys = new HashSet<long>();
+
     void Awake()
     {
         terrain = GetComponent<Terrain>();
@@ -166,8 +169,9 @@ public class treeplanter : MonoBehaviour
             float worldY = t.SampleHeight(worldPos) + tPos.y;
             float normY = Mathf.InverseLerp(tPos.y, tPos.y + size.y, worldY);
 
-            long key = QuantizedKey(worldPos);
-            if (_placedPositionKeys.Contains(key)) continue;
+            long key = QuantizePosition(worldPos, placementSnap);
+            // Skip if already placed or explicitly blocked because a tree at that key was cut
+            if (_placedPositionKeys.Contains(key) || s_blockedPositionKeys.Contains(key)) continue;
 
             // start height chosen randomly in configured range (meters)
             float startMeters = Mathf.Lerp(startHeightMinMeters, startHeightMaxMeters, (float)rng.NextDouble());
@@ -258,16 +262,29 @@ public class treeplanter : MonoBehaviour
             var n = tr.gameObject.name;
             if (n.StartsWith("Tree_") || n.StartsWith("ConvertedTree_"))
             {
-                _placedPositionKeys.Add(QuantizedKey(tr.position));
+                _placedPositionKeys.Add(QuantizePosition(tr.position, placementSnap));
             }
         }
     }
 
+    // Public static API used by other scripts (e.g. cut/fall handler) to block a quantized world position
+    public static void BlockKey(long key)
+    {
+        if (key == 0) return;
+        s_blockedPositionKeys.Add(key);
+    }
+
+    // Helper: quantize a world position using a snap (same algorithm used internally)
+    public static long QuantizePosition(Vector3 worldPos, float snap)
+    {
+        int xi = Mathf.RoundToInt(worldPos.x / Mathf.Max(snap, 0.0001f));
+        int zi = Mathf.RoundToInt(worldPos.z / Mathf.Max(snap, 0.0001f));
+        return ((long)xi << 32) ^ (uint)zi;
+    }
+
     long QuantizedKey(Vector3 worldPos)
     {
-        int xi = Mathf.RoundToInt(worldPos.x / Mathf.Max(placementSnap, 0.0001f));
-        int zi = Mathf.RoundToInt(worldPos.z / Mathf.Max(placementSnap, 0.0001f));
-        return ((long)xi << 32) ^ (uint)zi;
+        return QuantizePosition(worldPos, placementSnap);
     }
 
     int EnsurePrototype(GameObject prefab)
@@ -341,7 +358,7 @@ public class treeplanter : MonoBehaviour
             // pass prefab local scale and final scales so grower computes its target localScale and grows toward it
             grower.SetPlannerTargetLocalScale(baseScale, finalHeightScale, finalWidthScale);
 
-            _placedPositionKeys.Add(QuantizedKey(go.transform.position));
+            _placedPositionKeys.Add(QuantizePosition(go.transform.position, placementSnap));
             created++;
         }
 
