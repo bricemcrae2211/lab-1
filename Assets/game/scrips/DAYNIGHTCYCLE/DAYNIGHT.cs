@@ -15,19 +15,13 @@ public class SunCycle : MonoBehaviour
     }
 
     /// <summary>
-    /// Apply rotation like the Moon (X/Y rotation only)
+    /// Receive rotation and intensity from DayNightSync only
     /// </summary>
-    public void ApplyRotation(float rotationX)
+    public void ApplyFromSync(Quaternion rotation, float intensity)
     {
         if (sunTransform != null)
-        {
-            // Keep Y/Z 0, X = rotation
-            sunTransform.localEulerAngles = new Vector3(rotationX, 0f, 0f);
-        }
-    }
+            sunTransform.rotation = rotation;
 
-    public void SetIntensity(float intensity)
-    {
         if (sunLight != null)
             sunLight.intensity = intensity;
     }

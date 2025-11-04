@@ -15,13 +15,14 @@ public class MoonCycle : MonoBehaviour
     }
 
     /// <summary>
-    /// Apply rotation X/Y only
+    /// Receive rotation from DayNightSync only
     /// </summary>
-    public void ApplyRotation(float rotationX)
+    public void ApplyFromSync(Quaternion rotation)
     {
         if (moonTransform != null)
-            moonTransform.localEulerAngles = new Vector3(rotationX, 0f, 0f);
+            moonTransform.rotation = rotation;
     }
 
     public Transform GetTransform() => moonTransform;
+    public Light GetLight() => moonLight;
 }
