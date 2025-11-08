@@ -1,381 +1,219 @@
-
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 [ExecuteAlways]
 [AddComponentMenu("Environment/DayNight Cycle - Stars Manager")]
 public class StarsManager : MonoBehaviour
 {
-    [Header("Stars (optional)")]
-    [Tooltip("A GameObject representing stars (particle system or sky dome). Enabled when it's night.")]
-    public GameObject starsObject;
-    [Tooltip("If true and stars are null the script will create a simple star particle system at runtime.")]
-    public bool generateStarsIfMissing = true;
-
-    [Header("Stars follow player")]
-    [Tooltip("Transform of the player. If null the script will try to find an object with tag 'Player'.")]
+    [Header("Player")]
     public Transform playerTransform;
-    [Tooltip("If true the stars GameObject will follow the player position (not rotation) and be positioned above.")]
-    public bool attachStarsToPlayer = true;
-    [Tooltip("Vertical offset above player for the stars (meters).")]
-    public float starsHeightAbovePlayer = 500f;
-    [Tooltip("Quantize stars world position to this grid size when following player. Reduces sparkle when camera moves.")]
-    public float starsPositionSnap = 0.5f;
-    [Tooltip("When following player smooth vertical movement to avoid immediate jumps (seconds).")]
-    public float starsVerticalSmoothTime = 0.5f;
+    public bool autoFindPlayer = true;
 
-    [Header("Star placement safety")]
-    [Tooltip("Minimum horizontal distance (XZ) from player to stars when placed.")]
-    public float minHorizontalDistance = 50f;
-    [Tooltip("Search radius (XZ) to look for trees/objects to place stars above.")]
-    public float treeSearchRadius = 100f;
-    [Tooltip("Extra height above detected tree top to place stars so they appear in front.")]
-    public float extraHeightAboveTrees = 10f;
-    [Tooltip("Layer mask to use when detecting trees. If left 0 the script will fallback to renderer name heuristic.")]
-    public LayerMask treeLayerMask = 0;
+    [Header("Stars")]
+    public int starCount = 2000;
+    [Tooltip("Minimum star size")]
+    public float starMinSize = 3f;
+    [Tooltip("Maximum star size")]
+    public float starMaxSize = 5f;
+    [Tooltip("Radius of the star dome")]
+    public float domeRadius = 1000f;
+    [Range(0f, 1f), Tooltip("Coverage of the dome (0 = small, 1 = full)")]
+    public float domeCoverage = 1f;
 
-    [Header("Star Lights")]
-    [Tooltip("How many small point lights to generate to approximate star glow. Keep low for performance.")]
-    public int starLightCount = 200;
-    [Tooltip("Intensity of each generated star light.")]
-    public float starLightIntensity = 0.6f;
-    [Tooltip("Multiplier applied to starStartSize to compute light range.")]
-    public float starLightRangeMultiplier = 6f;
+    [Header("Night Window")]
+    [Range(0, 23)]
+    public int activeFromHour = 20;
+    [Range(0, 23)]
+    public int activeUntilHour = 6;
 
-    [Header("Star Visuals (heavy)")]
-    [Tooltip("Particle start size for stars.")]
-    public float starStartSize = 0.18f;
-    [Tooltip("Particle rate per second (rough). Big value -> thousands of visible particles.")]
-    public float starRate = 12000f;
-    [Tooltip("Star particle system radius.")]
-    public float starRadius = 800f;
+    [Header("Determinism")]
+    public int seed = 12345;
 
-    // generated helper references
-    Material generatedStarMaterial;
-    List<Light> generatedStarLights = new List<Light>();
-    GameObject starLightsContainer;
+    const string ContainerName = "Stars_Container";
 
-    // caching
-    Camera mainCamera;
-    Vector3 lastSnappedStarsPosition = Vector3.one * float.MinValue;
-    ParticleSystem starsParticleSystem;
-    ParticleSystemRenderer starsRenderer;
-
-    // vertical smoothing state (kept but unused when exact follow requested)
-    float currentStarsY;
-    float starsYVelocity;
-
-    void OnValidate()
-    {
-        if (generateStarsIfMissing) EnsureStarsCreated();
-
-        // try find player if needed
-        if (playerTransform == null && attachStarsToPlayer)
-        {
-            var pgo = GameObject.FindWithTag("Player");
-            if (pgo != null) playerTransform = pgo.transform;
-        }
-
-        // refresh particle renderer material if updated
-        if (starsObject != null)
-        {
-            starsParticleSystem = starsObject.GetComponent<ParticleSystem>();
-            starsRenderer = starsObject.GetComponent<ParticleSystemRenderer>();
-        }
-    }
+    private Dictionary<int, GameObject> createdStars = new Dictionary<int, GameObject>();
+    private Material starMaterial;
+    private List<int> activationOrder = new List<int>();
 
     void Start()
     {
-        mainCamera = Camera.main ?? FindObjectOfType<Camera>();
-        if (generateStarsIfMissing) EnsureStarsCreated();
-
-        if (playerTransform == null && attachStarsToPlayer)
+        if (autoFindPlayer && playerTransform == null)
         {
-            var pgo = GameObject.FindWithTag("Player");
-            if (pgo != null) playerTransform = pgo.transform;
+            var p = GameObject.FindWithTag("Player");
+            if (p != null) playerTransform = p.transform;
         }
+        RebuildActivationOrder();
     }
 
-    // Public API called by NightCycle
-    public void UpdateStars(float sunElevation)
+    void Update()
     {
-        bool isNight = sunElevation < 0f;
-        bool showStars = isNight && starsObject != null;
-
-        if (starsObject == null) return;
-
-        if (starsParticleSystem == null) starsParticleSystem = starsObject.GetComponent<ParticleSystem>();
-        if (starsRenderer == null) starsRenderer = starsObject.GetComponent<ParticleSystemRenderer>();
-
-        if (attachStarsToPlayer && playerTransform != null)
+        if (playerTransform == null && autoFindPlayer)
         {
-            Vector3 exact = playerTransform.position + Vector3.up * starsHeightAbovePlayer;
-            // snap XZ
-            float s = Mathf.Max(0.0001f, starsPositionSnap);
-            Vector3 snapped = new Vector3(
-                Mathf.Round(exact.x / s) * s,
-                exact.y,
-                Mathf.Round(exact.z / s) * s
-            );
-
-            // adjust to avoid being too close to player and to sit above nearby trees
-            Vector3 adjusted = AdjustStarsPositionForTreesAndDistance(snapped, playerTransform.position);
-            starsObject.transform.position = adjusted;
-
-            // initialize vertical smoothing state on first placement
-            if (lastSnappedStarsPosition == Vector3.one * float.MinValue)
-            {
-                currentStarsY = adjusted.y;
-                starsYVelocity = 0f;
-            }
-            lastSnappedStarsPosition = adjusted;
-            starsObject.transform.rotation = Quaternion.identity;
+            var p = GameObject.FindWithTag("Player");
+            if (p != null) playerTransform = p.transform;
         }
-        else
-        {
-            if (starsObject.transform.parent != null) starsObject.transform.SetParent(null);
-        }
+        if (playerTransform == null) return;
 
-        // Frustum culling
-        bool rendererVisible = true;
-        if (mainCamera == null) mainCamera = Camera.main ?? FindObjectOfType<Camera>();
+        UpdateContainerTransforms();
 
-        if (mainCamera != null && starsRenderer != null)
-        {
-            Plane[] planes = GeometryUtility.CalculateFrustumPlanes(mainCamera);
-            Bounds bounds = new Bounds(starsObject.transform.position, Vector3.one * (starRadius * 2f));
-            rendererVisible = GeometryUtility.TestPlanesAABB(planes, bounds);
-        }
+        var tod = FindObjectOfType<TimeOfDay>();
+        if (tod == null) return;
 
-        if (starsObject.activeSelf != showStars) starsObject.SetActive(showStars);
+        float hour = tod.MinutesOfDay / 60f;
+        if (hour >= 24f) hour -= 24f;
 
-        if (starsRenderer != null)
-        {
-            bool shouldEnableRenderer = showStars && rendererVisible;
-            if (starsRenderer.enabled != shouldEnableRenderer)
-                starsRenderer.enabled = shouldEnableRenderer;
-        }
-
-        if (starsParticleSystem != null)
-        {
-            if (showStars && !starsParticleSystem.isPlaying) starsParticleSystem.Play();
-            if (!showStars && starsParticleSystem.isPlaying) starsParticleSystem.Stop();
-        }
-
-        foreach (var l in generatedStarLights)
-        {
-            if (l != null && l.enabled != showStars) l.enabled = showStars;
-        }
+        HandleCreationDestruction(hour);
     }
 
-    public void EnsureStarsCreated()
+    private void UpdateContainerTransforms()
     {
-        if (starsObject == null)
-        {
-            var existing = GameObject.Find("Stars (generated)");
-            if (existing != null) starsObject = existing;
-            else
-            {
-                var s = new GameObject("Stars (generated)");
-                var ps = s.AddComponent<ParticleSystem>();
-                var main = ps.main;
-                main.loop = true;
-                main.playOnAwake = true;
-                main.startLifetime = 9999f;
-                main.startSpeed = 0f;
-                main.startSize = starStartSize;
-                main.maxParticles = Mathf.Max(20000, Mathf.RoundToInt(starRate * 2f));
-                main.simulationSpace = attachStarsToPlayer ? ParticleSystemSimulationSpace.Local : ParticleSystemSimulationSpace.World;
+        var container = GetContainer();
+        if (container != null && container.transform.parent != playerTransform)
+            container.transform.SetParent(playerTransform, false);
+        if (container != null) container.transform.rotation = Quaternion.identity;
+    }
 
-                var emission = ps.emission;
-                emission.rateOverTime = starRate;
-
-                var shape = ps.shape;
-                shape.shapeType = ParticleSystemShapeType.Sphere;
-                shape.radius = starRadius;
-                shape.radiusThickness = 1f;
-
-                ps.Stop();
-
-                var psr = s.GetComponent<ParticleSystemRenderer>();
-                Material starMat = null;
-                var add = Shader.Find("Particles/Alpha Blended");
-                var add2 = Shader.Find("Particles/Additive");
-                var std = Shader.Find("Particles/Standard Unlit");
-
-                if (add2 != null) starMat = new Material(add2);
-                else if (add != null) starMat = new Material(add);
-                else if (std != null) starMat = new Material(std);
-                else starMat = new Material(Shader.Find("Unlit/Color"));
-
-                Color tint = new Color(0.88f, 0.9f, 1f, 1f);
-                if (starMat.HasProperty("_TintColor")) starMat.SetColor("_TintColor", tint);
-                if (starMat.HasProperty("_Color")) starMat.SetColor("_Color", tint);
-                if (starMat.HasProperty("_EmissionColor")) starMat.SetColor("_EmissionColor", tint * 2f);
-
-                psr.sharedMaterial = starMat;
-                generatedStarMaterial = starMat;
-
-                starsObject = s;
-            }
-        }
+    private void HandleCreationDestruction(float hour)
+    {
+        if (hour >= activeFromHour && hour < activeFromHour + 3f)
+            GraduallyCreateStars(hour);
+        else if ((hour >= activeFromHour + 3f && hour < 24f) || (hour >= 0f && hour < activeUntilHour))
+            GraduallyCreateStars(activeFromHour + 3f);
+        else if (hour >= activeUntilHour && hour < activeUntilHour + 3f)
+            GraduallyDeleteStars(hour);
         else
+            DestroyAllStars();
+    }
+
+    private void GraduallyCreateStars(float hour)
+    {
+        EnsureActivationOrder();
+
+        if (createdStars.Count < starCount)
         {
-            var psExisting = starsObject.GetComponent<ParticleSystem>();
-            if (psExisting != null)
+            float t = Mathf.InverseLerp(activeFromHour, activeFromHour + 3f, hour);
+            int targetCount = Mathf.RoundToInt(Mathf.Lerp(0, starCount, t));
+            int toCreate = targetCount - createdStars.Count;
+            if (toCreate > 0)
             {
-                var main = psExisting.main;
-                main.startSize = starStartSize;
-                main.maxParticles = Mathf.Max(20000, Mathf.RoundToInt(starRate * 2f));
-                main.simulationSpace = attachStarsToPlayer ? ParticleSystemSimulationSpace.Local : ParticleSystemSimulationSpace.World;
-                main.startLifetime = 9999f;
-                main.startSpeed = 0f;
-
-                var emission = psExisting.emission;
-                emission.rateOverTime = starRate;
-
-                var shape = psExisting.shape;
-                shape.shapeType = ParticleSystemShapeType.Sphere;
-                shape.radius = starRadius;
-                shape.radiusThickness = 1f;
-
-                var psr = starsObject.GetComponent<ParticleSystemRenderer>();
-                if (psr != null && generatedStarMaterial != null)
-                {
-                    psr.sharedMaterial = generatedStarMaterial;
-                }
-            }
-        }
-
-        if (attachStarsToPlayer && playerTransform == null)
-        {
-            var pgo = GameObject.FindWithTag("Player");
-            if (pgo != null) playerTransform = pgo.transform;
-        }
-
-        if (starsObject != null)
-        {
-            starsParticleSystem = starsObject.GetComponent<ParticleSystem>();
-            starsRenderer = starsObject.GetComponent<ParticleSystemRenderer>();
-            if (starsParticleSystem != null)
-            {
-                var main = starsParticleSystem.main;
-                main.simulationSpace = attachStarsToPlayer ? ParticleSystemSimulationSpace.Local : ParticleSystemSimulationSpace.World;
-            }
-
-            if (starLightsContainer == null)
-            {
-                var existingLights = starsObject.transform.Find("StarLights (generated)");
-                if (existingLights != null) starLightsContainer = existingLights.gameObject;
-                else
-                {
-                    starLightsContainer = new GameObject("StarLights (generated)");
-                    starLightsContainer.transform.SetParent(starsObject.transform, false);
-                    starLightsContainer.transform.localPosition = Vector3.zero;
-                }
-            }
-
-            if (generatedStarLights.Count != starLightCount)
-            {
-                foreach (var l in generatedStarLights)
-                {
-                    if (l != null) DestroyImmediate(l.gameObject);
-                }
-                generatedStarLights.Clear();
-
-                for (int i = 0; i < starLightCount; i++)
-                {
-                    var go = new GameObject("StarLight_" + i);
-                    go.transform.SetParent(starLightsContainer.transform, false);
-                    Vector3 pos = Random.onUnitSphere * Random.Range(starRadius * 0.6f, starRadius);
-                    pos.y = Mathf.Abs(pos.y);
-                    go.transform.localPosition = pos;
-
-                    var l = go.AddComponent<Light>();
-                    l.type = LightType.Point;
-                    l.color = new Color(0.95f, 0.96f, 1f);
-                    l.intensity = starLightIntensity;
-                    l.range = Mathf.Max(0.1f, starStartSize * starLightRangeMultiplier);
-                    l.shadows = LightShadows.None;
-                    l.enabled = false;
-                    generatedStarLights.Add(l);
-                }
-            }
-            else
-            {
-                foreach (var l in generatedStarLights)
-                {
-                    if (l != null)
-                    {
-                        l.range = Mathf.Max(0.1f, starStartSize * starLightRangeMultiplier);
-                        l.intensity = starLightIntensity;
-                    }
-                }
+                var indices = activationOrder.Where(i => !createdStars.ContainsKey(i)).Take(toCreate).ToList();
+                CreateStarsByIndices(indices);
             }
         }
     }
 
-    Vector3 AdjustStarsPositionForTreesAndDistance(Vector3 candidate, Vector3 playerPos)
+    private void GraduallyDeleteStars(float hour)
     {
-        Vector3 result = candidate;
-
-        Vector3 delta = result - playerPos;
-        delta.y = 0f;
-        float horizDist = delta.magnitude;
-        if (horizDist < minHorizontalDistance && horizDist > 0.0001f)
+        if (createdStars.Count > 0)
         {
-            float push = (minHorizontalDistance - horizDist);
-            Vector3 pushDir = delta.normalized;
-            result += pushDir * push;
-        }
-        else if (horizDist <= 0.0001f)
-        {
-            result += new Vector3(minHorizontalDistance, 0f, 0f);
-        }
-
-        float highest = float.MinValue;
-        bool found = false;
-
-        if (treeLayerMask != 0)
-        {
-            Collider[] cols = Physics.OverlapSphere(playerPos, treeSearchRadius, treeLayerMask, QueryTriggerInteraction.Ignore);
-            foreach (var c in cols)
+            float t = Mathf.InverseLerp(activeUntilHour, activeUntilHour + 3f, hour);
+            int targetRemaining = Mathf.RoundToInt(Mathf.Lerp(starCount, 0, t));
+            int toRemove = createdStars.Count - targetRemaining;
+            if (toRemove > 0)
             {
-                if (c == null) continue;
-                Bounds b = c.bounds;
-                if (b.max.y > highest)
-                {
-                    highest = b.max.y;
-                    found = true;
-                }
+                var keys = createdStars.Keys.Take(toRemove).ToList();
+                RemoveStarsByIndices(keys);
             }
         }
-        else
+    }
+
+    private void DestroyAllStars()
+    {
+        var container = GetContainer();
+        if (container != null)
         {
-            var rends = FindObjectsOfType<Renderer>();
-            foreach (var r in rends)
-            {
-                if (r == null) continue;
-                if (!r.gameObject.activeInHierarchy) continue;
-                if (!r.name.ToLower().Contains("tree") && (r.gameObject.tag == null || !r.gameObject.tag.Equals("Tree"))) continue;
-                if (Vector3.Distance(playerPos, r.bounds.center) > treeSearchRadius) continue;
-                if (r.bounds.max.y > highest)
-                {
-                    highest = r.bounds.max.y;
-                    found = true;
-                }
-            }
+            if (Application.isPlaying) Destroy(container);
+            else DestroyImmediate(container);
+        }
+        createdStars.Clear();
+    }
+
+    private void CreateStarsByIndices(List<int> indices)
+    {
+        var container = GetContainer() ?? new GameObject(ContainerName);
+        container.transform.SetParent(playerTransform, false);
+
+        if (starMaterial == null)
+        {
+            var shader = Shader.Find("Unlit/Color") ?? Shader.Find("Standard");
+            starMaterial = new Material(shader);
+            if (starMaterial.HasProperty("_Color"))
+                starMaterial.SetColor("_Color", Color.white);
         }
 
-        if (found)
+        float cosTheta = Mathf.Clamp(1f - 2f * domeCoverage, -1f, 1f);
+
+        foreach (var index in indices)
         {
-            float desiredY = highest + extraHeightAboveTrees;
-            if (result.y < desiredY) result.y = desiredY;
+            Vector3 dir;
+            int tries = 0;
+            do { dir = DeterministicDirection(index); tries++; }
+            while (dir.y < cosTheta && tries < 256);
+
+            var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            go.name = "Star_" + index;
+            var col = go.GetComponent<Collider>();
+            if (col != null) { if (Application.isPlaying) Destroy(col); else DestroyImmediate(col); }
+
+            go.transform.SetParent(container.transform, false);
+            go.transform.localPosition = dir.normalized * domeRadius;
+            go.transform.localScale = Vector3.one * DeterministicSize(index);
+
+            var mr = go.GetComponent<MeshRenderer>();
+            if (mr != null) mr.sharedMaterial = starMaterial;
+
+            createdStars[index] = go;
         }
+    }
 
-        float minY = playerPos.y + starsHeightAbovePlayer;
-        if (result.y < minY) result.y = minY;
+    private void RemoveStarsByIndices(List<int> indices)
+    {
+        foreach (var idx in indices)
+        {
+            if (!createdStars.TryGetValue(idx, out var go) || go == null) continue;
+            if (Application.isPlaying) Destroy(go); else DestroyImmediate(go);
+            createdStars.Remove(idx);
+        }
+    }
 
-        return result;
+    private GameObject GetContainer()
+    {
+        if (playerTransform == null) return null;
+        var t = playerTransform.Find(ContainerName);
+        return t ? t.gameObject : null;
+    }
+
+    // deterministic unit direction from integer seed/index
+    private Vector3 DeterministicDirection(int index)
+    {
+        var rng = new System.Random(seed ^ (index * 16777619));
+        double u = rng.NextDouble();
+        double v = rng.NextDouble();
+        double theta = 2.0 * Math.PI * u;
+        double phi = Math.Acos(1.0 - 2.0 * v);
+        float x = (float)(Math.Sin(phi) * Math.Cos(theta));
+        float y = (float)(Math.Cos(phi));
+        float z = (float)(Math.Sin(phi) * Math.Sin(theta));
+        return new Vector3(x, y, z).normalized;
+    }
+
+    private float DeterministicSize(int index)
+    {
+        var rng = new System.Random(seed ^ (index * 374761393));
+        float t = (float)rng.NextDouble();
+        return Mathf.Lerp(starMinSize, starMaxSize, t);
+    }
+
+    private void RebuildActivationOrder()
+    {
+        activationOrder.Clear();
+        for (int i = 0; i < starCount; i++) activationOrder.Add(i);
+    }
+
+    private void EnsureActivationOrder()
+    {
+        if (activationOrder == null || activationOrder.Count != starCount) RebuildActivationOrder();
     }
 }

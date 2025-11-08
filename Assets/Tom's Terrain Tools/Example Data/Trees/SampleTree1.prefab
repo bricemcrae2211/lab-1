@@ -15,6 +15,7 @@ GameObject:
   - component: {fileID: -5543580856234013197}
   - component: {fileID: -21881241326567275}
   - component: {fileID: 1960698256459570820}
+  - component: {fileID: 4181497963795592400}
   m_Layer: 0
   m_Name: SampleTree1
   m_TagString: Untagged
@@ -115,12 +116,12 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 3eeb41b9644912140b0628c2442a6418, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::treegrower
-  growPerSecond: 0.00001
-  widthFactor: 0.1
-  useUnscaledTime: 1
-  minHeightMeters: 2.7830553
-  maxHeightMeters: 13.713379
-  usePlacementAsStart: 1
+  growPerSecond: 50
+  widthFactor: 1
+  useUnscaledTime: 0
+  minHeightMeters: 87.136284
+  maxHeightMeters: 100
+  usePlacementAsStart: 0
   enabledGrowth: 1
 --- !u!114 &-21881241326567275
 MonoBehaviour:
@@ -161,6 +162,28 @@ CapsuleCollider:
   m_Height: 15.875894
   m_Direction: 1
   m_Center: {x: -0.06, y: 7.34, z: 0.05}
+--- !u!114 &4181497963795592400
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3400143137919518428}
+  m_Enabled: 0
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b516b6cda5d381f488c09a0e9e4c42e5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TreeVisibilityController
+  viewCamera: {fileID: 0}
+  fullRenderDistance: 100
+  shadowReduceDistance: 200
+  fadeStartDistance: 200
+  fadeEndDistance: 500
+  cullDistance: 500
+  cullNearTerrainEdges: 0
+  edgeMargin: 5
+  requireInViewport: 1
+  disableCollidersWhenCulled: 0
 --- !u!21 &-8272163748230262780
 Material:
   serializedVersion: 8
