@@ -21,6 +21,9 @@ public class CrosshairUI : MonoBehaviour
     Canvas crosshairCanvas;
     RectTransform crosshairRect;
 
+    // Expose the internal rect so other systems (CrosshairProvider, spawners, click handlers) can reuse it.
+    public RectTransform CrosshairRect => crosshairRect;
+
     void Start()
     {
         if (!enabledAtStart) return;

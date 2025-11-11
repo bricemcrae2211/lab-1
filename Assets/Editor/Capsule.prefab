@@ -17,6 +17,7 @@ GameObject:
   - component: {fileID: 5040498718553852358}
   - component: {fileID: -6856016590002622258}
   - component: {fileID: -1733797516601884206}
+  - component: {fileID: -730681632955643681}
   m_Layer: 0
   m_Name: Capsule
   m_TagString: Untagged
@@ -217,3 +218,21 @@ MonoBehaviour:
   maxDamage: 15
   damageInterval: 3
   playerTag: Player
+--- !u!114 &-730681632955643681
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8319014616812143353}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4007efcd5cd0dd043bea01ca90f192ea, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::EnemyHealthBar
+  crosshairRect: {fileID: 0}
+  crosshairTag: Crosshair
+  cursorCamera: {fileID: 0}
+  barSize: {x: 120, y: 18}
+  worldOffset: {x: 0, y: 2.2, z: 0}
+  hideAfterSecondsNotLooked: 20

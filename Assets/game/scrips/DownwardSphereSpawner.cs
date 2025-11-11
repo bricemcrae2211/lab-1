@@ -10,8 +10,6 @@ using UnityEngine;
 /// - Sphere is centered on player's world X/Y/Z and uses a radius in "cell units" (measured using the reference cell size).
 /// - Does NOT clip cubes to terrain surface — cubes are positioned deterministically relative to each cell bottom.
 /// - Uses prototype + pool and throttles per-frame creates/destroys.
-/// - Responds to MeshUnderAllTerrains.HoleToggled: when a cell is toggled to hole the spawner will block that cell
-///   (destroy existing cubes for that cell and never respawn while blocked). Clearing the hole unblocks the cell.
 /// - Left-clicking a spawned cube (any face) will remove that single cube instance and prevent that specific key
 ///   from respawning (other cubes in the same column remain).
 /// </summary>
@@ -28,8 +26,8 @@ public class DownwardSphereSpawner : MonoBehaviour
     public int spawnRadiusCells = 10;
 
     [Header("Grid / Behavior")]
-    [Tooltip("If available, uses this Simplehighlight to match resolution/offsets.")]
-    public Simplehighlight highlightSource;
+    [Tooltip("If available, uses this CrosshairProvider to match camera/crosshair config.")]
+    public CrosshairProvider crosshairProvider;
     [Min(0.01f)]
     [Tooltip("Fallback cube size when no terrain is present under player.")]
     public float tileSide = 1f;
@@ -58,9 +56,6 @@ public class DownwardSphereSpawner : MonoBehaviour
     readonly Dictionary<string, Transform> _existing = new Dictionary<string, Transform>();
     readonly List<string> _tempList = new List<string>();
 
-    // blocked terrain cells (format: "{terrainInstanceId}_{cellX}_{cellZ}")
-    readonly HashSet<string> _blockedCells = new HashSet<string>(StringComparer.Ordinal);
-
     // blocked individual cube keys (full ResourceBlock_* key). When present the single cube will not respawn.
     readonly HashSet<string> _blockedCubes = new HashSet<string>(StringComparer.Ordinal);
 
@@ -68,17 +63,6 @@ public class DownwardSphereSpawner : MonoBehaviour
     Transform _poolRoot;
     readonly Queue<GameObject> _pool = new Queue<GameObject>();
     int _maxPoolSize = 8192;
-
-    void OnEnable()
-    {
-        // subscribe to hole toggles from MeshUnderAllTerrains (fired by Simplehighlight.ToggleHole)
-        MeshUnderAllTerrains.HoleToggled += HandleHoleToggled;
-    }
-
-    void OnDisable()
-    {
-        MeshUnderAllTerrains.HoleToggled -= HandleHoleToggled;
-    }
 
     void Start()
     {
@@ -113,10 +97,24 @@ public class DownwardSphereSpawner : MonoBehaviour
     // Try to delete a single cube (the exact instance hit). Prevent that specific key from respawning.
     void TryDeleteCubeUnderCursorSingle()
     {
-        var cam = Camera.main;
+        // Require an existing CrosshairProvider + non-null crosshairRect to allow deletion.
+        // This enforces "no crosshair => no deleting".
+        if (crosshairProvider == null)
+            crosshairProvider = FindObjectOfType<CrosshairProvider>();
+        if (crosshairProvider == null) return;
+
+        var chRect = crosshairProvider.crosshairRect;
+        if (chRect == null) return; // provider present but no crosshair -> abort
+
+        // Resolve camera from provider / canvas
+        Camera cam = crosshairProvider.ResolveCanvasCamera() ?? Camera.main;
         if (cam == null) return;
 
-        Vector2 screenPoint = new Vector2(cam.pixelRect.x + cam.pixelRect.width * 0.5f, cam.pixelRect.y + cam.pixelRect.height * 0.5f);
+        // Get precise screen point from the crosshair RectTransform (no center fallback)
+        var parentCanvas = chRect.GetComponentInParent<Canvas>();
+        Camera canvasCam = (parentCanvas != null && parentCanvas.renderMode != RenderMode.ScreenSpaceOverlay) ? parentCanvas.worldCamera : null;
+        Vector2 screenPoint = RectTransformUtility.WorldToScreenPoint(canvasCam, chRect.position);
+
         Ray ray = cam.ScreenPointToRay(screenPoint);
 
         if (!Physics.Raycast(ray, out RaycastHit rh, Mathf.Infinity, ~0, QueryTriggerInteraction.Ignore)) return;
@@ -147,63 +145,12 @@ public class DownwardSphereSpawner : MonoBehaviour
         Debug.Log($"DownwardSphereSpawner: Blocked single cube {resourceName} at click.");
     }
 
-    void RemoveAllCubesForCell(int instanceId, int cellX, int cellZ)
-    {
-        var toRemove = new List<string>();
-        foreach (var kv in _existing)
-        {
-            var name = kv.Key;
-            if (MatchesCellName(name, instanceId, cellX, cellZ))
-                toRemove.Add(name);
-        }
-        foreach (var k in toRemove)
-        {
-            if (_existing.TryGetValue(k, out var tr) && tr != null)
-                ReleaseToPoolAndRemove(tr.gameObject, k);
-        }
-    }
-
-    // Called when a highlight/painter toggles a hole. If isHole==true block that terrain cell for the spawner;
-    // if false unblock it.
-    void HandleHoleToggled(Terrain paintedTerrain, int holeCellX, int holeCellZ, bool isHole)
-    {
-        if (paintedTerrain == null) return;
-        string cellKey = CellKey(paintedTerrain, holeCellX, holeCellZ);
-        if (isHole)
-        {
-            if (_blockedCells.Add(cellKey))
-            {
-                // remove any existing cubes for that cell immediately
-                RemoveAllCubesForCell(paintedTerrain.GetInstanceID(), holeCellX, holeCellZ);
-            }
-        }
-        else
-        {
-            _blockedCells.Remove(cellKey);
-        }
-    }
-
-    static string CellKey(Terrain t, int cx, int cz) => $"{t.GetInstanceID()}_{cx}_{cz}";
-
-    static bool MatchesCellName(string resourceName, int instanceId, int cx, int cz)
-    {
-        // resourceName format: "ResourceBlock_{instance}_{cellX}_{layer}_{cellZ}"
-        if (string.IsNullOrEmpty(resourceName)) return false;
-        var parts = resourceName.Split('_');
-        if (parts.Length < 5) return false;
-        if (!int.TryParse(parts[1], out int id)) return false;
-        if (!int.TryParse(parts[2], out int parsedCx)) return false;
-        if (!int.TryParse(parts[4], out int parsedCz)) return false;
-        return id == instanceId && parsedCx == cx && parsedCz == cz;
-    }
-
     // Build sphere centered at player. Top of top-most cube in each column aligns with MeshUnderAllTerrains bottom (floor min sample).
     void BuildAndSyncSphere()
     {
         if (centerTransform == null) return;
 
         Vector3 centerWorld = centerTransform.position;
-        const float terrainEps = 0.0005f;
 
         // reference terrain under player (highest that contains player X/Z)
         Terrain refTerrain = null;
@@ -277,10 +224,6 @@ public class DownwardSphereSpawner : MonoBehaviour
                     float maxZ = minZ + cellSizeZ;
                     float centerX = (minX + maxX) * 0.5f;
                     float centerZ = (minZ + maxZ) * 0.5f;
-
-                    // skip cells explicitly blocked by painter/highlight or direct deletion
-                    string cellKey = $"{t.GetInstanceID()}_{cx}_{cz}";
-                    if (_blockedCells.Contains(cellKey)) continue;
 
                     // horizontal distance from player in reference-cell units
                     float dxCells = (centerX - centerWorld.x) / refCellSize;
@@ -497,7 +440,6 @@ public class DownwardSphereSpawner : MonoBehaviour
 
     void OnDestroy()
     {
-        MeshUnderAllTerrains.HoleToggled -= HandleHoleToggled;
         if (_prototype != null) DestroyImmediate(_prototype);
         if (_poolRoot != null) DestroyImmediate(_poolRoot.gameObject);
         foreach (var g in _pool) if (g != null) DestroyImmediate(g);

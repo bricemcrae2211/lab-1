@@ -1,7 +1,7 @@
 using UnityEditor;
 using UnityEngine;
 
-[CustomEditor(typeof(treegrower))]
+[CustomEditor(typeof(TreeGrower))]
 public class treegrowerEditor : Editor
 {
     SerializedProperty minProp;

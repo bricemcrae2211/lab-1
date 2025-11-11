@@ -4,15 +4,12 @@ using System.Linq;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-// Pure mesh spawning: creates one mesh per terrain cell (bottom + 4 walls, NO top).
-// Throttled, distance LOD and basic bookkeeping. All hole/painting logic removed — but exposes HoleToggled event.
+// Standalone mesh spawner: creates one mesh per terrain cell (bottom + 4 walls, NO top).
+// All highlight / crosshair / deletion/ hole-painting code removed so this runs independently.
 [DisallowMultipleComponent]
 public class MeshUnderAllTerrains : MonoBehaviour
 {
-    [Tooltip("If available, uses this Simplehighlight to match resolution/offsets. Otherwise configure below.")]
-    public Simplehighlight highlightSource;
-
-    [Tooltip("Fallback resolution per cell side when no highlightSource is assigned.")]
+    [Tooltip("Fallback resolution per cell side.")]
     [Range(1, 64)]
     public int fallbackResolution = 8;
 
@@ -39,9 +36,6 @@ public class MeshUnderAllTerrains : MonoBehaviour
     [Tooltip("Skip creating meshes farther than this world distance from camera. 0 = no limit.")]
     public float maxDistanceToCreate = 0f;
 
-    [Tooltip("If true the script uses highlightSource.meshResolution to pick resolution; otherwise uses fallbackResolution.")]
-    public bool useHighlightResolution = true;
-
     [Tooltip("Optional transform used as center for ordering creation (defaults to Camera.main).")]
     public Transform orderingCenter;
 
@@ -54,23 +48,25 @@ public class MeshUnderAllTerrains : MonoBehaviour
     Queue<(Terrain terrain, int cx, int cz)> _pending = new Queue<(Terrain, int, int)>();
     float _nextSync = 0f;
 
-    // Event used by painting UI to notify the spawner about holes (terrain, cellX, cellZ, isHole)
-    // NOTE: use public static Action instead of event so external callers (Simplehighlight) can invoke it.
-    public static Action<Terrain, int, int, bool> HoleToggled;
-
     // blocked keys (never spawn while blocked). Key format matches Key(...)
     HashSet<string> _blocked = new HashSet<string>(StringComparer.Ordinal);
 
-    // Disabled flag: when true the spawner stops creating any meshes (set by DisableAndBanAll)
+    // Disabled flag: when true the spawner stops creating any meshes
     bool _disabled = false;
+
+    public enum TerrainSpawnMode
+    {
+        TopMostOnly,
+        AllTerrainsTopToBottom,
+        BottomMostOnly
+    }
+
+    [Tooltip("Which terrain(s) to spawn meshes for when multiple stacked terrains overlap at the same XY.")]
+    public TerrainSpawnMode spawnMode = TerrainSpawnMode.TopMostOnly;
 
     void Awake()
     {
-        if (highlightSource == null) highlightSource = FindObjectOfType<Simplehighlight>();
         if (orderingCenter == null && Camera.main != null) orderingCenter = Camera.main.transform;
-
-        // subscribe so painting code can notify without a singleton
-        HoleToggled += HandleHoleToggled;
 
         // load persistent blocked keys + disabled flag
         LoadBlocked();
@@ -91,122 +87,8 @@ public class MeshUnderAllTerrains : MonoBehaviour
         _nextSync = Time.time;
     }
 
-    void OnDestroy()
-    {
-        HoleToggled -= HandleHoleToggled;
-    }
-
-    void HandleHoleToggled(Terrain paintedTerrain, int holeCellX, int holeCellZ, bool isHole)
-    {
-        if (paintedTerrain == null || paintedTerrain.terrainData == null) return;
-
-        // compute painted cell world center
-        var tdBase = paintedTerrain.terrainData;
-        int holesBase = tdBase.holesResolution;
-        if (holesBase <= 0) holesBase = 1;
-        float cellSizeX = tdBase.size.x / (float)holesBase;
-        float cellSizeZ = tdBase.size.z / (float)holesBase;
-        float minX = paintedTerrain.transform.position.x + holeCellX * cellSizeX;
-        float minZ = paintedTerrain.transform.position.z + holeCellZ * cellSizeZ;
-        float centerX = minX + cellSizeX * 0.5f;
-        float centerZ = minZ + cellSizeZ * 0.5f;
-        float paintedY = paintedTerrain.transform.position.y;
-        float eps = 0.05f;
-
-        // remove any created mesh whose world center matches the painted center and which sits on a lower terrain
-        var keysToRemove = new List<string>();
-        foreach (var kv in _created)
-        {
-            var key = kv.Key;
-            var go = kv.Value;
-            if (go == null) { keysToRemove.Add(key); continue; }
-
-            var parts = key.Split('_');
-            if (parts.Length < 3) continue;
-            if (!int.TryParse(parts[0], out int instanceId)) continue;
-            if (!int.TryParse(parts[1], out int createdCx)) continue;
-            if (!int.TryParse(parts[2], out int createdCz)) continue;
-
-            var createdTerrain = Terrain.activeTerrains.FirstOrDefault(t => t != null && t.GetInstanceID() == instanceId);
-            if (createdTerrain == null) continue;
-
-            var tdCreated = createdTerrain.terrainData;
-            int holesCreated = tdCreated.holesResolution;
-            if (holesCreated <= 0) holesCreated = 1;
-            float cCellSizeX = tdCreated.size.x / (float)holesCreated;
-            float cCellSizeZ = tdCreated.size.z / (float)holesCreated;
-            float cMinX = createdTerrain.transform.position.x + createdCx * cCellSizeX;
-            float cMinZ = createdTerrain.transform.position.z + createdCz * cCellSizeZ;
-            float cCenterX = cMinX + cCellSizeX * 0.5f;
-            float cCenterZ = cMinZ + cCellSizeZ * 0.5f;
-
-            if (Mathf.Abs(cCenterX - centerX) <= eps && Mathf.Abs(cCenterZ - centerZ) <= eps)
-            {
-                if (createdTerrain.transform.position.y < paintedY)
-                    keysToRemove.Add(key);
-            }
-        }
-
-        foreach (var k in keysToRemove) RemoveCreatedIfExists(k);
-
-        // update blocked set for lower terrains: when painted => block spawn below; when cleared => unblock and recreate
-        foreach (var t in Terrain.activeTerrains)
-        {
-            if (t == null || t.terrainData == null) continue;
-            if (t.transform.position.y >= paintedY) continue; // only lower terrains
-
-            var td = t.terrainData;
-            int holes = td.holesResolution;
-            if (holes <= 0) holes = 1;
-
-            float nx = (centerX - t.transform.position.x) / td.size.x;
-            float nz = (centerZ - t.transform.position.z) / td.size.z;
-            if (nx < 0f || nx > 1f || nz < 0f || nz > 1f) continue;
-
-            int cx = Mathf.Clamp(Mathf.FloorToInt(nx * holes), 0, holes - 1);
-            int cz = Mathf.Clamp(Mathf.FloorToInt(nz * holes), 0, holes - 1);
-
-            string key = Key(t, cx, cz);
-            if (isHole)
-            {
-                _blocked.Add(key);
-            }
-            else
-            {
-                // hole cleared -> unblock and try to recreate
-                _blocked.Remove(key);
-
-                if (!_created.TryGetValue(key, out var existing) || existing == null)
-                {
-                    try
-                    {
-                        var go = BuildMeshForCell(t, cx, cz);
-                        _created[key] = go;
-                        int parentId = 0;
-                        if (go != null && go.transform.parent != null)
-                        {
-                            var parentTerrain = go.transform.parent.GetComponent<Terrain>();
-                            if (parentTerrain != null) parentId = parentTerrain.GetInstanceID();
-                        }
-                        _createdParentTerrainId[key] = parentId;
-                    }
-                    catch (Exception e)
-                    {
-                        Debug.LogWarning($"MeshUnderAllTerrains: recreate after hole clear failed for {t.name} {cx},{cz}: {e.Message}");
-                    }
-                }
-            }
-        }
-
-        // persist blocked changes
-        SaveBlocked();
-    }
-
     void Update()
     {
-        // left-click handling: ban/destroy meshes under cursor highlight cell
-        HandleLeftClickBan();
-
         // If disabled, do nothing (spawner fully off)
         if (_disabled) return;
 
@@ -229,11 +111,20 @@ public class MeshUnderAllTerrains : MonoBehaviour
 
                 try
                 {
-                    // skip if blocked (a painted hole above has marked this cell blocked)
+                    // skip if blocked
                     if (_blocked.Contains(key)) { created++; continue; }
 
                     // skip if already created
                     if (_created.ContainsKey(key) && _created[key] != null) { created++; continue; }
+
+                    // --- skip if terrain cell is a hole (NEW) ---
+                    if (IsHoleAt(terrain, cx, cz))
+                    {
+                        // ensure any stray object is removed
+                        RemoveCreatedIfExists(key);
+                        created++;
+                        continue;
+                    }
 
                     // distance check
                     if (ShouldSkipByDistance(terrain, cx, cz))
@@ -262,44 +153,7 @@ public class MeshUnderAllTerrains : MonoBehaviour
         }
     }
 
-    // ----- Left-click helpers -----
-    void HandleLeftClickBan()
-    {
-        if (!Input.GetMouseButtonDown(0)) return;
-
-        var cam = Camera.main;
-        if (cam == null) return;
-
-        // Use screen center (same as Simplehighlight crosshair) to raycast
-        Vector2 screenPoint = new Vector2(cam.pixelRect.x + cam.pixelRect.width * 0.5f, cam.pixelRect.y + cam.pixelRect.height * 0.5f);
-        Ray ray = cam.ScreenPointToRay(screenPoint);
-
-        if (!RaycastToTerrain(ray, out Terrain t, out Vector3 hitPoint)) return;
-        if (t == null || t.terrainData == null) return;
-
-        ComputeCellFromPoint(t, hitPoint, out int cx, out int cz, out float minX, out float maxX, out float minZ, out float maxZ);
-        float centerX = (minX + maxX) * 0.5f;
-        float centerZ = (minZ + maxZ) * 0.5f;
-
-        // compute highlight Y (terrain base + sampled height + highlight offsets if available)
-        var td = t.terrainData;
-        float sNormX = Mathf.Clamp01((centerX - t.transform.position.x) / td.size.x);
-        float sNormZ = Mathf.Clamp01((centerZ - t.transform.position.z) / td.size.z);
-        float sampledLocal = td.GetInterpolatedHeight(sNormX, sNormZ);
-        float highlightY = t.transform.position.y + sampledLocal;
-        if (highlightSource != null)
-        {
-            highlightY += highlightSource.bottomOffsetWorld + highlightSource.verticalOffsetWorld;
-        }
-        else
-        {
-            highlightY += bottomOffsetWorld + verticalOffsetWorld;
-        }
-
-        // destroy + block column under cursor
-        BanColumnAt(centerX, centerZ, highlightY);
-    }
-
+    // RaycastToTerrain: treat any non-terrain collider hit as an occluder (used by other modules if needed)
     bool RaycastToTerrain(Ray r, out Terrain terrainOut, out Vector3 hitPoint)
     {
         if (Physics.Raycast(r, out RaycastHit rh, Mathf.Infinity, ~0, QueryTriggerInteraction.Ignore))
@@ -312,6 +166,10 @@ public class MeshUnderAllTerrains : MonoBehaviour
                 hitPoint = rh.point;
                 return true;
             }
+
+            terrainOut = null;
+            hitPoint = default;
+            return false;
         }
 
         foreach (var t in Terrain.activeTerrains)
@@ -390,22 +248,18 @@ public class MeshUnderAllTerrains : MonoBehaviour
     public void CreateMeshesForAllTerrains()
     {
         EnqueueAllCellsOrderedByDistance();
-        // processing will occur over next frames (throttled)
         CleanupNonChildMeshes();
     }
 
     void EnqueueAllCellsOrderedByDistance()
     {
-        // If disabled do not enqueue anything
         if (_disabled) return;
-
         _pending.Clear();
 
         Vector3 centerPos = orderingCenter != null ? orderingCenter.position :
                             (Camera.main != null ? Camera.main.transform.position : transform.position);
 
-        // collect pairs with distance^2 to avoid sqrt
-        var list = new List<(Terrain t, int cx, int cz, float dist2)>();
+        var all = new List<(Terrain t, int cx, int cz, float centerX, float centerZ, float dist2, float y)>();
 
         foreach (var t in Terrain.activeTerrains)
         {
@@ -417,7 +271,6 @@ public class MeshUnderAllTerrains : MonoBehaviour
             {
                 for (int cx = 0; cx < holes; cx++)
                 {
-                    // compute world center of cell
                     float cellSizeX = td.size.x / (float)holes;
                     float cellSizeZ = td.size.z / (float)holes;
                     float minX = t.transform.position.x + cx * cellSizeX;
@@ -425,26 +278,56 @@ public class MeshUnderAllTerrains : MonoBehaviour
                     float centerX = minX + cellSizeX * 0.5f;
                     float centerZ = minZ + cellSizeZ * 0.5f;
 
-                    string key = Key(t, cx, cz);
-                    // skip blocked cells (painted hole above)
-                    if (_blocked.Contains(key)) continue;
-
-                    // planar distance squared
                     float dx = centerX - centerPos.x;
                     float dz = centerZ - centerPos.z;
                     float dist2 = dx * dx + dz * dz;
 
-                    list.Add((t, cx, cz, dist2));
+                    all.Add((t, cx, cz, centerX, centerZ, dist2, t.transform.position.y));
                 }
             }
         }
 
-        // sort ascending distance (closest first)
-        list.Sort((a, b) => a.dist2.CompareTo(b.dist2));
+        if (all.Count == 0) return;
 
-        // enqueue in sorted order
-        foreach (var entry in list)
-            _pending.Enqueue((entry.t, entry.cx, entry.cz));
+        var groups = all.GroupBy(e =>
+        {
+            long kx = Mathf.RoundToInt(e.centerX * 1000f);
+            long kz = Mathf.RoundToInt(e.centerZ * 1000f);
+            return (kx, kz);
+        });
+
+        var selected = new List<(Terrain t, int cx, int cz, float dist2)>();
+
+        foreach (var g in groups)
+        {
+            var entries = g.ToList();
+
+            switch (spawnMode)
+            {
+                case TerrainSpawnMode.TopMostOnly:
+                    {
+                        var pick = entries.OrderByDescending(e => e.y).First();
+                        selected.Add((pick.t, pick.cx, pick.cz, pick.dist2));
+                    }
+                    break;
+                case TerrainSpawnMode.BottomMostOnly:
+                    {
+                        var pick = entries.OrderBy(e => e.y).First();
+                        selected.Add((pick.t, pick.cx, pick.cz, pick.dist2));
+                    }
+                    break;
+                case TerrainSpawnMode.AllTerrainsTopToBottom:
+                    {
+                        foreach (var e in entries.OrderByDescending(e => e.y))
+                            selected.Add((e.t, e.cx, e.cz, e.dist2));
+                    }
+                    break;
+            }
+        }
+
+        selected.Sort((a, b) => a.dist2.CompareTo(b.dist2));
+        foreach (var s in selected)
+            _pending.Enqueue((s.t, s.cx, s.cz));
     }
 
     [ContextMenu("Clear created meshes")]
@@ -462,7 +345,6 @@ public class MeshUnderAllTerrains : MonoBehaviour
         _created.Clear();
         _createdParentTerrainId.Clear();
         _pending.Clear();
-        // DO NOT clear _blocked here — blocked keys are persistent and should stay blocked permanently
     }
 
     string Key(Terrain t, int cx, int cz) => $"{t.GetInstanceID()}_{cx}_{cz}";
@@ -485,7 +367,6 @@ public class MeshUnderAllTerrains : MonoBehaviour
         _createdParentTerrainId.Remove(key);
     }
 
-    // Remove any meshes that are not parented under a Terrain or have invalid parent; keeps bookkeeping clean.
     void CleanupNonChildMeshes()
     {
         if (_created.Count == 0) return;
@@ -515,9 +396,30 @@ public class MeshUnderAllTerrains : MonoBehaviour
         }
     }
 
-    // -------------------------
-    // Mesh generation (unchanged behavior)
-    // -------------------------
+    // --- NEW: check whether the given terrain cell is a hole ---
+    bool IsHoleAt(Terrain terrain, int cx, int cz)
+    {
+        if (terrain == null || terrain.terrainData == null) return false;
+        var td = terrain.terrainData;
+        int res = td.holesResolution;
+        if (res <= 0) return false;
+
+        cx = Mathf.Clamp(cx, 0, res - 1);
+        cz = Mathf.Clamp(cz, 0, res - 1);
+        try
+        {
+            bool[,] h = td.GetHoles(cx, cz, 1, 1);
+            if (h != null && h.Length > 0)
+            {
+                // TerrainData holes: true = filled/solid, false = hole
+                return !h[0, 0];
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    // Mesh generation (unchanged behaviour aside from removing highlight dependencies)
     GameObject BuildMeshForCell(Terrain terrain, int cellX, int cellZ)
     {
         var td = terrain.terrainData;
@@ -538,7 +440,6 @@ public class MeshUnderAllTerrains : MonoBehaviour
         float centerX = (minX + maxX) * 0.5f;
         float centerZ = (minZ + maxZ) * 0.5f;
 
-        // pick sampling terrain = highest terrain that contains centerX/centerZ (falls back to current terrain)
         Terrain samplingTerrain = null;
         float samplingTerrainY = float.NegativeInfinity;
         foreach (var t in Terrain.activeTerrains)
@@ -557,9 +458,7 @@ public class MeshUnderAllTerrains : MonoBehaviour
         var tdSample = tdSampleTerrain.terrainData;
         float samplingTerrainBaseY = tdSampleTerrain.transform.position.y;
 
-        // choose resolution
         int resolution = fallbackResolution;
-        if (highlightSource != null && useHighlightResolution) resolution = Mathf.Clamp(highlightSource.meshResolution, 1, 256);
 
         var cam = Camera.main;
         if (cam != null)
@@ -579,7 +478,6 @@ public class MeshUnderAllTerrains : MonoBehaviour
         var uvs = new Vector2[totalVerts];
         var tris = new List<int>();
 
-        // Sample top grid and find minimum sampled world Y
         float minSampledWorldY = float.MaxValue;
         var sampledWorldYs = new float[topCount];
         int idx = 0;
@@ -601,13 +499,11 @@ public class MeshUnderAllTerrains : MonoBehaviour
             }
         }
 
-        // Bottom transform Y must be exact integer floor of lowest sampled top (user requested).
         float bottomWorldY = Mathf.Floor(minSampledWorldY);
 
-        // Build top vertices local to transform at bottomWorldY:
-        // localY = sampledWorldY - bottomWorldY + bottomOffsetWorld
         idx = 0;
         int vi = 0;
+        float bottomOffsetUsed = bottomOffsetWorld;
         for (int z = 0; z <= resolution; z++)
         {
             float tz = (float)z / resolution;
@@ -619,8 +515,7 @@ public class MeshUnderAllTerrains : MonoBehaviour
 
                 float sampledWorldY = sampledWorldYs[idx++];
 
-                // modified line: toggle bottomOffsetWorld based on highlight/color property
-                float localY = (sampledWorldY - bottomWorldY) + ((highlightSource != null && highlightSource.enableHighlight) ? bottomOffsetWorld : 0f);
+                float localY = (sampledWorldY - bottomWorldY) + bottomOffsetUsed;
 
                 float localX = worldX - centerX;
                 float localZ = worldZ - centerZ;
@@ -630,7 +525,6 @@ public class MeshUnderAllTerrains : MonoBehaviour
             }
         }
 
-        // Build bottom grid: localY = 0 so transform.y == bottomWorldY (exact integer)
         for (int z = 0; z <= resolution; z++)
         {
             float tz = (float)z / resolution;
@@ -649,7 +543,6 @@ public class MeshUnderAllTerrains : MonoBehaviour
         }
 
         int bottomOffset = topCount;
-        // bottom cap triangles (normals pointing down)
         for (int z = 0; z < resolution; z++)
         {
             for (int x = 0; x < resolution; x++)
@@ -659,18 +552,16 @@ public class MeshUnderAllTerrains : MonoBehaviour
                 int c = a + (resolution + 1);
                 int d = c + 1;
 
-                // bottom face uses bottom grid indices, wound so normals point down
                 tris.Add(b + bottomOffset); tris.Add(d + bottomOffset); tris.Add(a + bottomOffset);
                 tris.Add(d + bottomOffset); tris.Add(c + bottomOffset); tris.Add(a + bottomOffset);
             }
         }
 
-        // walls (perimeter quads between top perimeter and bottom perimeter)
         var perim = new List<int>(vertsPerSide * 4);
-        for (int x = 0; x <= resolution; x++) perim.Add(0 * (resolution + 1) + x); // front row z=0
-        for (int z = 1; z <= resolution; z++) perim.Add(z * (resolution + 1) + resolution); // right col
-        for (int x = resolution - 1; x >= 0; x--) perim.Add(resolution * (resolution + 1) + x); // back row
-        for (int z = resolution - 1; z >= 1; z--) perim.Add(z * (resolution + 1) + 0); // left col
+        for (int x = 0; x <= resolution; x++) perim.Add(0 * (resolution + 1) + x);
+        for (int z = 1; z <= resolution; z++) perim.Add(z * (resolution + 1) + resolution);
+        for (int x = resolution - 1; x >= 0; x--) perim.Add(resolution * (resolution + 1) + x);
+        for (int z = resolution - 1; z >= 1; z--) perim.Add(z * (resolution + 1) + 0);
 
         for (int p = 0; p < perim.Count; p++)
         {
@@ -693,20 +584,18 @@ public class MeshUnderAllTerrains : MonoBehaviour
         mesh.triangles = tris.ToArray();
         mesh.RecalculateNormals();
 
-        // Force bottom vertices normals down to avoid lighting artifacts
         try
         {
             var normals = mesh.normals;
             for (int i = bottomOffset; i < totalVerts && i < normals.Length; i++) normals[i] = Vector3.down;
             mesh.normals = normals;
         }
-        catch { /* ignore mismatch */ }
+        catch { }
 
         mesh.RecalculateBounds();
 
         var go = new GameObject(mesh.name);
-        // put transform exactly at integer bottomWorldY (no decimals) as requested
-        go.transform.position = new Vector3(centerX, bottomWorldY, centerZ);
+        go.transform.position = new Vector3(centerX, bottomWorldY, centerZ) + new Vector3(0f, verticalOffsetWorld, 0f);
         go.transform.rotation = Quaternion.identity;
         go.transform.localScale = Vector3.one;
 
@@ -723,7 +612,6 @@ public class MeshUnderAllTerrains : MonoBehaviour
             mc.enabled = true;
         }
 
-        // parent under sampling terrain so it follows that terrain's transform
         if (tdSampleTerrain != null)
             go.transform.SetParent(tdSampleTerrain.transform, worldPositionStays: true);
         else
@@ -737,74 +625,29 @@ public class MeshUnderAllTerrains : MonoBehaviour
         Shader s = Shader.Find("Unlit/Color") ?? Shader.Find("Standard");
         var mat = new Material(s);
         if (mat.HasProperty("_Color")) mat.color = new Color(0.2f, 0.8f, 1f, 0.45f);
-        try
-        {
-            mat.renderQueue = 3000;
-        }
-        catch { }
+        try { mat.renderQueue = 3000; } catch { }
         return mat;
     }
 
-    // add this public method inside the MeshUnderAllTerrains class (anywhere among other public methods)
-    public void BanColumnAt(float worldCenterX, float worldCenterZ, float highlightY, float eps = 0.05f)
-    {
-        if (_created == null || _created.Count == 0) return;
-
-        var keysToBan = new List<string>();
-
-        // collect keys to ban (avoid modifying collection while enumerating)
-        foreach (var kv in _created)
-        {
-            var key = kv.Key;
-            var go = kv.Value;
-            if (go == null) { keysToBan.Add(key); continue; }
-
-            var p = go.transform.position;
-            if (Mathf.Abs(p.x - worldCenterX) <= eps && Mathf.Abs(p.z - worldCenterZ) <= eps)
-            {
-                // only ban if highlight is above the mesh
-                if (highlightY > p.y + 0.0001f)
-                    keysToBan.Add(key);
-            }
-        }
-
-        if (keysToBan.Count == 0) return;
-
-        foreach (var k in keysToBan)
-        {
-            // remove GameObject and bookkeeping
-            RemoveCreatedIfExists(k);
-            // ensure it never spawns again
-            _blocked.Add(k);
-        }
-
-        // persist blocked set
-        SaveBlocked();
-
-        Debug.Log($"MeshUnderAllTerrains: BanColumnAt destroyed+blocked {keysToBan.Count} meshes at ({worldCenterX:F2},{worldCenterZ:F2}).");
-    }
-
-    // Persistence helpers for blocked keys
+    // Persistence helpers
     void SaveBlocked()
     {
         try
         {
-            if (!persistBlocked) return; // do not persist unless user explicitly enabled it
-
+            if (!persistBlocked) return;
             var keyName = GetBlockedPrefsKey();
             string joined = string.Join(";", _blocked);
             PlayerPrefs.SetString(keyName, joined);
             PlayerPrefs.Save();
         }
-        catch (Exception) { /* ignore */ }
+        catch (Exception) { }
     }
 
     void LoadBlocked()
     {
         try
         {
-            if (!persistBlocked) return; // do not load persisted blocks unless user explicitly enabled it
-
+            if (!persistBlocked) return;
             var keyName = GetBlockedPrefsKey();
             if (!PlayerPrefs.HasKey(keyName)) return;
             string joined = PlayerPrefs.GetString(keyName, "");
@@ -812,7 +655,7 @@ public class MeshUnderAllTerrains : MonoBehaviour
             var parts = joined.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
             foreach (var p in parts) _blocked.Add(p);
         }
-        catch (Exception) { /* ignore */ }
+        catch (Exception) { }
     }
 
     void LoadDisabled()
@@ -820,10 +663,10 @@ public class MeshUnderAllTerrains : MonoBehaviour
         try
         {
             var keyName = GetDisabledPrefsKey();
-            if (!PlayerPrefs.HasKey(keyName)) return;
-            _disabled = PlayerPrefs.GetInt(keyName, 0) != 0;
+            if (PlayerPrefs.HasKey(keyName))
+                _disabled = PlayerPrefs.GetInt(keyName, 0) != 0;
         }
-        catch (Exception) { /* ignore */ }
+        catch (Exception) { }
     }
 
     string GetBlockedPrefsKey()
@@ -844,7 +687,6 @@ public class MeshUnderAllTerrains : MonoBehaviour
     {
         if (_pending == null || _pending.Count == 0) return;
 
-        // snapshot pending to avoid modifying while iterating
         var list = _pending.ToList();
         _pending.Clear();
 
@@ -860,9 +702,15 @@ public class MeshUnderAllTerrains : MonoBehaviour
 
             try
             {
-                // respect explicit blocks and already-created entries
                 if (_blocked.Contains(key)) continue;
                 if (_created.ContainsKey(key) && _created[key] != null) continue;
+
+                // --- skip if terrain cell is a hole (NEW) ---
+                if (IsHoleAt(terrain, cx, cz))
+                {
+                    RemoveCreatedIfExists(key);
+                    continue;
+                }
 
                 var go = BuildMeshForCell(terrain, cx, cz);
                 _created[key] = go;

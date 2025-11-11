@@ -16,6 +16,7 @@ GameObject:
   - component: {fileID: -21881241326567275}
   - component: {fileID: 1960698256459570820}
   - component: {fileID: 4181497963795592400}
+  - component: {fileID: -2527402294524547444}
   m_Layer: 0
   m_Name: SampleTree1
   m_TagString: Untagged
@@ -118,11 +119,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::treegrower
   growPerSecond: 50
   widthFactor: 1
-  useUnscaledTime: 0
-  minHeightMeters: 87.136284
-  maxHeightMeters: 100
-  usePlacementAsStart: 0
-  enabledGrowth: 1
+  useUnscaledTime: 1
+  minHeightMeters: 10.0139065
+  maxHeightMeters: 28.719078
+  usePlacementAsStart: 1
 --- !u!114 &-21881241326567275
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -139,6 +139,7 @@ MonoBehaviour:
   initialVelocity: {x: 0, y: 0, z: 0}
   removeCollidersAfterSeconds: 5
   destroyAfterSeconds: 20
+  woodAmount: 100
 --- !u!136 &1960698256459570820
 CapsuleCollider:
   m_ObjectHideFlags: 0
@@ -184,6 +185,19 @@ MonoBehaviour:
   edgeMargin: 5
   requireInViewport: 1
   disableCollidersWhenCulled: 0
+--- !u!114 &-2527402294524547444
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3400143137919518428}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0a265bea6a525534d9c9ab4137e51bc4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::TreeHealth
+  maxHealth: 100
 --- !u!21 &-8272163748230262780
 Material:
   serializedVersion: 8

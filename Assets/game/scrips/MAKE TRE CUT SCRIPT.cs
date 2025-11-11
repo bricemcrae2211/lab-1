@@ -10,21 +10,50 @@ public class MAKETRECUTSCRIPT : MonoBehaviour
     public float removeCollidersAfterSeconds = 2f;
     public float destroyAfterSeconds = 4f;
 
+    [Header("Reward")]
+    public int woodAmount = 100;
+
     private bool _activated = false;
 
     void OnMouseDown()
     {
+        // Keep existing editor/legacy behavior but route through public API so TreeHealth can trigger same result.
+        TriggerFallAndReward();
+    }
+
+    // Public API so other scripts (TreeHealth) can inflict damage and cause the tree to fall.
+    // This will only activate the fall/reward when a TreeHealth component is present and indicates the tree is dead.
+    public void TriggerFallAndReward()
+    {
         if (_activated) return;
+
+        // Require TreeHealth and only proceed when health is zero (dead).
+        var th = GetComponent<TreeHealth>();
+        if (th == null)
+        {
+            // No health component -> do nothing (explicitly do NOT add Rigidbody)
+            Debug.LogWarning($"{name}: TriggerFallAndReward called but no TreeHealth attached � ignoring.");
+            return;
+        }
+
+        if (th.CurrentHealth > 0)
+        {
+            // Tree still alive -> do nothing
+            Debug.Log($"{name}: TriggerFallAndReward called but tree still has health ({th.CurrentHealth}) � ignoring.");
+            return;
+        }
+
+        // At this point tree is dead -> run once
         _activated = true;
 
-        // Add wood to inventory when clicked
+        // Add wood to inventory when cut / finished
         if (Application.isPlaying)
         {
             InventoryToggle inv = FindObjectOfType<InventoryToggle>();
             if (inv != null)
             {
-                inv.AddWood(100);
-                Debug.Log("Added 100 wood to inventory!");
+                inv.AddWood(woodAmount);
+                Debug.Log($"Added {woodAmount} wood to inventory!");
             }
             else
             {

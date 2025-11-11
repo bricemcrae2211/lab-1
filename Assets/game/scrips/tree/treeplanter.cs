@@ -1,5 +1,7 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Reflection;
 using UnityEngine;
 using Assets.game.scrips; // for TerrainSpawnWatcher
 
@@ -46,7 +48,7 @@ public class treeplanter : MonoBehaviour
     public Vector2 widthToHeightRatioRange = new Vector2(0.9f, 0.9f);
 
     [Header("Conversion")]
-    [Tooltip("Convert planted terrain instances to independent GameObjects under 'trees' root after planting.")]
+    [Tooltip("Convert planted terrain instances to independent GameObjects under the Terrain GameObject after planting.")]
     public bool convertOnPlant = true;
     [Tooltip("Delay after planting before converting (seconds).")]
     public float convertDelaySeconds = 0.5f;
@@ -68,6 +70,9 @@ public class treeplanter : MonoBehaviour
 
     // Static blocked positions (when a tree was cut) — prevents replanting at those quantized keys
     static readonly HashSet<long> s_blockedPositionKeys = new HashSet<long>();
+
+    // cached Type for the grower class (found via reflection). Null if not found.
+    static Type s_growerType;
 
     void Awake()
     {
@@ -109,6 +114,33 @@ public class treeplanter : MonoBehaviour
         {
             CopySettingsTo(existing);
             existing.StartPlantingSequence();
+        }
+    }
+
+    // Context menu: copy this instance settings to all terrains and trigger planting there.
+    [ContextMenu("Propagate settings to all Terrains and Plant")]
+    void PropagateToAllTerrains()
+    {
+        var terrains = Terrain.activeTerrains;
+        foreach (var tt in terrains)
+        {
+            if (tt == null) continue;
+            var tp = tt.GetComponent<treeplanter>();
+            if (tp == null)
+            {
+                tp = tt.gameObject.AddComponent<treeplanter>();
+                // copy settings from this
+                CopySettingsTo(tp);
+#if UNITY_EDITOR
+                UnityEditor.EditorUtility.SetDirty(tp);
+#endif
+            }
+            else
+            {
+                CopySettingsTo(tp);
+            }
+
+            tp.StartPlantingSequence();
         }
     }
 
@@ -253,16 +285,23 @@ public class treeplanter : MonoBehaviour
     void PopulatePlacedFromExisting()
     {
         _placedPositionKeys.Clear();
-        var root = GameObject.Find("trees");
-        if (root == null) return;
-        var allTransforms = root.GetComponentsInChildren<Transform>(true);
-        foreach (var tr in allTransforms)
+
+        // look for per-terrain "Trees" child and record existing placed trees
+        var terrains = Terrain.activeTerrains;
+        foreach (var t in terrains)
         {
-            if (tr == null) continue;
-            var n = tr.gameObject.name;
-            if (n.StartsWith("Tree_") || n.StartsWith("ConvertedTree_"))
+            if (t == null) continue;
+            var treesParent = t.transform.Find("Trees");
+            if (treesParent == null) continue;
+            var allTransforms = treesParent.GetComponentsInChildren<Transform>(true);
+            foreach (var tr in allTransforms)
             {
-                _placedPositionKeys.Add(QuantizePosition(tr.position, placementSnap));
+                if (tr == null) continue;
+                var n = tr.gameObject.name;
+                if (n.StartsWith("Tree_") || n.StartsWith("ConvertedTree_"))
+                {
+                    _placedPositionKeys.Add(QuantizePosition(tr.position, placementSnap));
+                }
             }
         }
     }
@@ -307,17 +346,15 @@ public class treeplanter : MonoBehaviour
         if (t == null || t.terrainData == null || instances == null || instances.Count == 0) return;
         var td = t.terrainData;
 
-        var treesRoot = GetOrCreateTreesRoot();
-        string terrainGroupName = $"Trees_{t.name}_{t.GetInstanceID()}";
-        var terrainGroupTransform = treesRoot.transform.Find(terrainGroupName);
-        GameObject terrainGroupGO;
-        if (terrainGroupTransform == null)
+        // Create/find a "Trees" child under the terrain GameObject and parent converted trees there.
+        Transform terrainTreesParent = t.transform.Find("Trees");
+        if (terrainTreesParent == null)
         {
-            terrainGroupGO = new GameObject(terrainGroupName);
-            terrainGroupGO.transform.SetParent(treesRoot.transform, worldPositionStays: true);
-            terrainGroupGO.transform.position = Vector3.zero;
+            var treesGO = new GameObject("Trees");
+            treesGO.transform.SetParent(t.transform, worldPositionStays: false);
+            treesGO.transform.localPosition = Vector3.zero;
+            terrainTreesParent = treesGO.transform;
         }
-        else terrainGroupGO = terrainGroupTransform.gameObject;
 
         int created = 0;
         for (int i = 0; i < instances.Count; i++)
@@ -337,7 +374,7 @@ public class treeplanter : MonoBehaviour
                 t.transform.position.z + ti.position.z * td.size.z
             );
 
-            var go = Instantiate(protoPrefab, worldPos, Quaternion.Euler(0f, ti.rotation * Mathf.Rad2Deg, 0f), terrainGroupGO.transform);
+            var go = Instantiate(protoPrefab, worldPos, Quaternion.Euler(0f, ti.rotation * Mathf.Rad2Deg, 0f), terrainTreesParent);
             go.name = $"Tree_{t.GetInstanceID()}_{created}";
 
             // set placed (start) scale based on instance width/heightScale (these were set to start scales above)
@@ -345,38 +382,66 @@ public class treeplanter : MonoBehaviour
             Vector3 instanceScale = new Vector3(ti.widthScale, ti.heightScale, ti.widthScale);
             go.transform.localScale = new Vector3(baseScale.x * instanceScale.x, baseScale.y * instanceScale.y, baseScale.z * instanceScale.z);
 
-            // Configure treegrower so it uses the placed scale as start and grows to fixedTreeHeightMeters
-            var grower = go.GetComponent<treegrower>();
-            if (grower == null) grower = go.AddComponent<treegrower>();
+            // Find or add grower type via reflection (case-insensitive), configure with planner target if method exists.
+            Type growerType = FindGrowerType();
+            Component growerComp = null;
+            if (growerType != null)
+            {
+                growerComp = go.GetComponent(growerType) ?? go.AddComponent(growerType);
+                MethodInfo mi = growerType.GetMethod("SetPlannerTargetLocalScale", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                if (mi != null)
+                {
+                    float finalMeters = Mathf.Max(0.01f, fixedTreeHeightMeters);
+                    float finalHeightScale = Mathf.Clamp(finalMeters / Mathf.Max(0.001f, prototypeHeightMeters), 0.01f, 10f);
+                    float ratioFinal = (widthToHeightRatioRange.x + widthToHeightRatioRange.y) * 0.5f;
+                    float finalWidthScale = Mathf.Clamp(finalHeightScale * ratioFinal, 0.01f, 10f);
 
-            // apply runtime settings: configure grower so it grows to the planner's final local-scales
-            // compute final scales used by planter for "final" size (same logic as planting)
-            float finalMeters = Mathf.Max(0.01f, fixedTreeHeightMeters);
-            float finalHeightScale = Mathf.Clamp(finalMeters / Mathf.Max(0.001f, prototypeHeightMeters), 0.01f, 10f);
-            float ratioFinal = (widthToHeightRatioRange.x + widthToHeightRatioRange.y) * 0.5f;
-            float finalWidthScale = Mathf.Clamp(finalHeightScale * ratioFinal, 0.01f, 10f);
-            // pass prefab local scale and final scales so grower computes its target localScale and grows toward it
-            grower.SetPlannerTargetLocalScale(baseScale, finalHeightScale, finalWidthScale);
+                    mi.Invoke(growerComp, new object[] { baseScale, finalHeightScale, finalWidthScale });
+                }
+            }
+            else
+            {
+#if UNITY_EDITOR
+                Debug.LogWarning("[treeplanter] grower type not found; tree will be created without grower component: " + go.name);
+#endif
+            }
 
             _placedPositionKeys.Add(QuantizePosition(go.transform.position, placementSnap));
             created++;
         }
 
-        Debug.Log($"treeplanter: Converted {created} trees from terrain '{t.name}' to GameObjects under '{treesRoot.name}/{terrainGroupName}'.");
+        Debug.Log($"treeplanter: Converted {created} trees from terrain '{t.name}' to GameObjects under '{t.name}/Trees'.");
     }
 
-    GameObject GetOrCreateTreesRoot()
+    // Finds and caches a type named "treegrower" or "TreeGrower" (case-insensitive). Returns null if none found.
+    static Type FindGrowerType()
     {
-        var root = GameObject.Find("trees");
-        if (root != null) return root;
-        root = new GameObject("trees");
-        root.transform.position = Vector3.zero;
-        return root;
+        if (s_growerType != null) return s_growerType;
+
+        foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            Type[] types;
+            try { types = asm.GetTypes(); }
+            catch { continue; }
+            foreach (var t in types)
+            {
+                if (string.Equals(t.Name, "treegrower", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(t.Name, "TreeGrower", StringComparison.OrdinalIgnoreCase))
+                {
+                    s_growerType = t;
+                    return s_growerType;
+                }
+            }
+        }
+        return null;
     }
 
+    // deterministic RNG per-terrain (used by planting code)
     System.Random CreatePerChunkRng(Terrain t)
     {
+        if (t == null) return new System.Random();
         if (seed < 0) return new System.Random();
+
         unchecked
         {
             int h = 17;
@@ -389,21 +454,21 @@ public class treeplanter : MonoBehaviour
         }
     }
 
+    // small helper wrapper used by PlantOnlyCoroutine
     int RandomFromSeedRange(Terrain t, int minInclusive, int maxExclusive)
     {
         var rng = CreatePerChunkRng(t);
         return rng.Next(minInclusive, maxExclusive);
     }
 
+    // attempts to detect prefab height (meters) from prefab renderers
     void TryDetectPrototypeHeight()
     {
         if (treePrefab == null) return;
         var rends = treePrefab.GetComponentsInChildren<Renderer>(true);
-        if (rends != null && rends.Length > 0)
-        {
-            var b = rends[0].bounds;
-            for (int i = 1; i < rends.Length; i++) b.Encapsulate(rends[i].bounds);
-            prototypeHeightMeters = Mathf.Max(0.1f, b.size.y);
-        }
+        if (rends == null || rends.Length == 0) return;
+        Bounds b = rends[0].bounds;
+        for (int i = 1; i < rends.Length; i++) b.Encapsulate(rends[i].bounds);
+        prototypeHeightMeters = Mathf.Max(0.1f, b.size.y);
     }
 }
