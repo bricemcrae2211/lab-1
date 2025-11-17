@@ -117,11 +117,11 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 3eeb41b9644912140b0628c2442a6418, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::treegrower
-  growPerSecond: 50
+  growPerSecond: 0.5
   widthFactor: 1
   useUnscaledTime: 1
-  minHeightMeters: 10.0139065
-  maxHeightMeters: 28.719078
+  minHeightMeters: 0
+  maxHeightMeters: 18.70517
   usePlacementAsStart: 1
 --- !u!114 &-21881241326567275
 MonoBehaviour:

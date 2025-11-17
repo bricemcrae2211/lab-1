@@ -301,7 +301,16 @@ public class EnemyHealthBar : MonoBehaviour
         textGO.transform.SetParent(bgGO.transform, false);
         _valueText = textGO.AddComponent<Text>();
         _valueText.alignment = TextAnchor.MiddleCenter;
-        _valueText.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+        // LegacyRuntime.ttf is the supported builtin font in newer Unity versions.
+        try
+        {
+            _valueText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        }
+        catch
+        {
+            // Fallback: leave font null so editor/user can assign in inspector, or Unity will use default.
+            _valueText.font = null;
+        }
         _valueText.color = Color.white;
         _valueText.resizeTextForBestFit = true;
         var txtRect = textGO.GetComponent<RectTransform>();

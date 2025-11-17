@@ -128,12 +128,16 @@ namespace Assets.game.scrips
             _spawnedTerrainIds.Add(id);
 
             string groupName = "Collectibles_Group_" + t.gameObject.name;
-            Transform existing = t.transform.Find(groupName);
+            // capture transform reference safely (terrain may be destroyed during coroutine)
+            Transform terrainTransform = (t != null) ? t.transform : null;
+            if (terrainTransform == null) yield break;
+
+            Transform existing = terrainTransform.Find(groupName);
             GameObject groupGO;
             if (existing == null)
             {
                 groupGO = new GameObject(groupName);
-                groupGO.transform.SetParent(t.transform, false);
+                groupGO.transform.SetParent(terrainTransform, false);
             }
             else groupGO = existing.gameObject;
 
@@ -145,9 +149,25 @@ namespace Assets.game.scrips
             int attempts = 0;
             while (spawned < spawnPerTerrain && attempts < spawnPerTerrain * 10)
             {
+                // check if terrain still valid each iteration (other systems may destroy it)
+                if (t == null) break;
+                if (t.terrainData == null) break;
+                tp = t.transform.position;
+                td = t.terrainData;
+                sz = td.size;
+
                 float rx = tp.x + Random.value * sz.x;
                 float rz = tp.z + Random.value * sz.z;
-                float hy = t.SampleHeight(new Vector3(rx, 0f, rz)) + tp.y;
+                float hy;
+                try
+                {
+                    hy = t.SampleHeight(new Vector3(rx, 0f, rz)) + tp.y;
+                }
+                catch (MissingReferenceException)
+                {
+                    // terrain was destroyed mid-iteration
+                    break;
+                }
                 Vector3 pos = new Vector3(rx, hy + spawnYOffset, rz);
                 CreateShapeAt(pos, groupGO.transform, _shapeIndexCounter++);
                 spawned++;
@@ -163,9 +183,11 @@ namespace Assets.game.scrips
         {
             foreach (var t in terrains)
             {
-                if (t == null || t.terrainData == null) continue;
+                if (t == null) continue;
+                if (t.terrainData == null) continue;
                 if (_spawnedTerrainIds.Contains(t.GetInstanceID())) continue;
-                yield return SpawnForTerrainCoroutine(t);
+                // start and wait for the terrain coroutine to finish
+                yield return StartCoroutine(SpawnForTerrainCoroutine(t));
             }
         }
 
