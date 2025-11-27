@@ -906,7 +906,7 @@ Light:
   serializedVersion: 11
   m_Type: 1
   m_Color: {r: 1, g: 1, b: 1, a: 1}
-  m_Intensity: 49.9958
+  m_Intensity: 49.99715
   m_Range: 10
   m_SpotAngle: 30
   m_InnerSpotAngle: 21.80208
@@ -1048,7 +1048,7 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: 1416623775236371284, guid: 78a71a2b118bb094f9aeb9045d54b91c, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 3298
+      value: 2052
       objectReference: {fileID: 0}
     - target: {fileID: 1416623775236371284, guid: 78a71a2b118bb094f9aeb9045d54b91c, type: 3}
       propertyPath: m_LocalPosition.y
@@ -1650,7 +1650,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 5aebce40d479d3243a277cefb3820c18, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerClickDamage
-  crosshairProvider: {fileID: 0}
+  crosshairProvider: {fileID: 1693503347}
   hitMask:
     serializedVersion: 2
     m_Bits: 4294967295
@@ -1759,7 +1759,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 1565759415}
-  - component: {fileID: 1565759413}
   - component: {fileID: 1565759412}
   - component: {fileID: 1565759411}
   - component: {fileID: 1565759419}
@@ -1768,6 +1767,7 @@ GameObject:
   - component: {fileID: 1565759423}
   - component: {fileID: 1565759424}
   - component: {fileID: 1565759425}
+  - component: {fileID: 1565759426}
   m_Layer: 0
   m_Name: GameObject
   m_TagString: Untagged
@@ -1849,80 +1849,6 @@ MonoBehaviour:
   convertDelaySeconds: 0.5
   plantDelaySeconds: 0.5
   placementSnap: 0.5
---- !u!114 &1565759413
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 1565759410}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 3b0725acfac806449bf05c19399634b2, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::worldgenaratorescript
-  gridRadius: 1
-  chunkSize: 200
-  maxHeight: 60
-  heightmapResolution: 129
-  seed: 12345
-  randomizeSeedEachRun: 1
-  fullyRandomizeChunks: 1
-  allowValleys: 1
-  valleyChance: 0.15
-  valleyDepthMultiplier: 0.5
-  mountainRangeCount: 2
-  mountainRangeRadiusChunks: 10
-  mountainRangePeakMin: 20
-  mountainRangePeakMax: 30
-  rangeCompactness: 1.8
-  rangePeakMultiplier: 2
-  baseRadiusMultiplier: 1.5
-  rangeSpreadMultiplier: 2
-  peakTopSizeFactor: 0.25
-  clusterChance: 0.05
-  clusterMinSize: 3
-  clusterMaxSize: 10
-  clusterRadiusMeters: 200
-  peakHeightMin: 8
-  peakHeightMax: 40
-  peakSharpness: 1.25
-  bumpFactor: 0.18
-  bumpNoiseScale: 0.03
-  spawnChunkRadius: 5
-  spawnWaveAmplitude: 2.5
-  spawnWaveFrequency: 0.02
-  globalWaveAmplitude: 0.6
-  globalWaveFrequency: 0.008
-  maxCreatesPerFrame: 4
-  drawMountainGizmos: 1
-  gizmoPeakColor: {r: 1, g: 0, b: 0, a: 1}
-  gizmoClusterColor: {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
-  gizmoPeakVisibleRadius: 10
-  gizmoClusterVisibleRadius: 10
-  neverUnloadChunks: 0
-  unloadPaddingMeters: 50
-  unloadCheckInterval: 0.5
-  unloadDistanceMultiplier: 2
-  persistRangesToDisk: 0
-  rangesFileName: mountainRanges.json
-  peakBaseRadiusMin: 8
-  peakBaseRadiusMax: 20
-  peakCoreToBaseRatio: 0.0333
-  regionNoiseScale: 0.001
-  regionThreshold1: 0.33
-  regionThreshold2: 0.66
-  spawnDistanceMeters: 500
-  deleteDistanceMeters: 700
-  drawRegionGizmos: 0
-  regionDrawRadiusChunks: 24
-  plainsRegionColor: {r: 0.4, g: 0.8, b: 0.4, a: 0.15}
-  alpineRegionColor: {r: 0.6, g: 0.8, b: 1, a: 0.15}
-  desertRegionColor: {r: 0.95, g: 0.85, b: 0.4, a: 0.15}
-  volcanicRegionColor: {r: 0.9, g: 0.4, b: 0.3, a: 0.15}
-  randomizeRegionNamesAndColors: 1
-  chunkWorldYOffset: 200
-  player: {fileID: 1541768880}
 --- !u!4 &1565759415
 Transform:
   m_ObjectHideFlags: 0
@@ -2050,6 +1976,65 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 9b4ca27e8ca83534599dc018426a552a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Assets.game.scrips.TerrainSpawnWatcher
+--- !u!114 &1565759426
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1565759410}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3b0725acfac806449bf05c19399634b2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::worldgenaratorescript
+  gridRadius: 1
+  chunkSize: 200
+  maxHeight: 60
+  heightmapResolution: 129
+  seed: 12345
+  randomizeSeedEachRun: 1
+  mountainRangeRadiusChunks: 5
+  mountainRangePeaksPerRange: 50
+  rangeCompactness: 1
+  baseRadiusMultiplier: 4
+  rangeSpreadMultiplier: 1
+  peakTopSizeFactor: 0.25
+  peakHeightMin: 64.2
+  peakHeightMax: 201.7
+  peakSharpness: 1.25
+  bumpFactor: 1
+  bumpNoiseScale: 0.07
+  spawnChunkRadius: 5
+  spawnWaveAmplitude: 2.5
+  spawnWaveFrequency: 0.02
+  globalWaveAmplitude: 0.6
+  globalWaveFrequency: 0.008
+  maxCreatesPerFrame: 4
+  drawMountainGizmos: 1
+  gizmoPeakColor: {r: 1, g: 0, b: 0, a: 1}
+  gizmoClusterColor: {r: 1, g: 0.92156863, b: 0.015686275, a: 1}
+  gizmoPeakVisibleRadius: 10
+  gizmoClusterVisibleRadius: 10
+  neverUnloadChunks: 0
+  unloadPaddingMeters: 50
+  unloadCheckInterval: 0.5
+  unloadDistanceMultiplier: 2
+  persistRangesToDisk: 0
+  rangesFileName: mountainRanges.json
+  peakBaseRadiusMin: 8
+  peakBaseRadiusMax: 20
+  peakCoreToBaseRatio: 0.0333
+  chunkWorldYOffset: 200
+  player: {fileID: 1541768880}
+  mountainRangePeakMin: 100
+  mountainRangePeakMax: 300
+  clusterMinSeparation: 59.7
+  clusterMaxSeparation: 200
+  rangeClusterRadiusMultiplier: 0.4
+  clusterSpawnChance: 0.022
+  archiveUnloadDistance: 1000
+  archiveFolderName: terrainArchives
 --- !u!1 &1693503340
 GameObject:
   m_ObjectHideFlags: 0
