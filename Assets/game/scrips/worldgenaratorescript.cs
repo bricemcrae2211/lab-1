@@ -23,15 +23,15 @@ public class worldgenaratorescript : MonoBehaviour
     [Header("World feature tuning")]
     [Tooltip("Increase to make continents broader and flatter")]
     public float continentAmplifier = 1.0f;
-    [Tooltip("Controls how much of the continent area becomes flat plains (0..1)")]
+    [Tooltip("Controls how much of the continent area becomes flat hills (0..1)")]
     [Range(0f, 1f)]
-    public float plainsCoverage = 0.55f;
-    [Tooltip("Strength of plains flattening (meters)")]
-    public float plainsFlatten = 140f;
-    [Tooltip("Scale for broad plains noise (larger => broader plains)")]
-    public float PLAINS_SCALE = 0.00008f;
-    [Tooltip("Amplitude for plains baseline")]
-    public float PLAINS_AMPL = 180f;
+    public float hillsCoverage = 0.65f;
+    [Tooltip("Strength of hills flattening (meters)")]
+    public float hillsFlatten = 140f;
+    [Tooltip("Scale for broad hills noise (larger => broader hills)")]
+    public float HILLS_SCALE = 0.00004f;
+    [Tooltip("Amplitude for hills baseline")]
+    public float HILLS_AMPL = 240f;
 
     [Tooltip("Valley carving scale (low frequency long valleys)")]
     public float VALLEY_SCALE = 0.00035f;
@@ -43,23 +43,11 @@ public class worldgenaratorescript : MonoBehaviour
     [Tooltip("Max canyon depth (meters)")]
     public float CANYON_DEPTH = 320f;
 
-    [Header("Hard plateau (no-slope) tuning")]
-    [Tooltip("Enable generation of hard (absolutely flat) plateaus. They are applied only to land >= hardPlateauMinMeters.")]
-    public bool enableHardPlateaus = true;
-    [Tooltip("Mask threshold (plains-like) required before a hard plateau can appear (0..1)")]
-    [Range(0f, 1f)]
-    public float hardPlateauMaskThreshold = 0.90f;
-    [Tooltip("Minimum connected samples required to form a hard plateau (in heightmap samples)")]
-    public int hardPlateauMinSamples = 200;
-    [Tooltip("Number of edge samples to copy from already-existing neighbors to remove seams")]
-    [Range(1, 4)]
-    public int stitchEdgeSamples = 1;
-
     [Header("Gizmos (Inspector)")]
-    [Tooltip("Enable/disable plains gizmos")]
-    public bool showPlainsGizmos = true;
-    [Tooltip("Color used to draw plains gizmo markers")]
-    public Color plainsGizmoColor = new Color(0.9f, 0.85f, 0.5f, 1f);
+    [Tooltip("Enable/disable hills gizmos")]
+    public bool showHillsGizmos = true;
+    [Tooltip("Color used to draw hills gizmo markers")]
+    public Color hillsGizmoColor = new Color(0.9f, 0.85f, 0.5f, 1f);
 
     [Tooltip("Enable/disable valley gizmos (above water)")]
     public bool showValleyGizmos = true;
@@ -75,11 +63,6 @@ public class worldgenaratorescript : MonoBehaviour
     public bool showPlateauGizmos = true;
     [Tooltip("Color used to draw plateau gizmo markers")]
     public Color plateauGizmoColor = new Color(1f, 0.6f, 0.2f, 1f);
-
-    [Tooltip("Enable/disable hard-plateau gizmos (completely flat above 200m)")]
-    public bool showHardPlateauGizmos = true;
-    [Tooltip("Color for hard-plateau gizmo markers")]
-    public Color hardPlateauGizmoColor = new Color(1f, 0.9f, 0.2f, 1f);
 
     // Underwater-specific gizmos
     [Tooltip("Enable/disable underwater valley gizmos")]
@@ -147,22 +130,22 @@ public class worldgenaratorescript : MonoBehaviour
     const float OCEAN_FLOOR_METERS = -190f;
 
     // Noise tuning: adjusted for larger, smoother continents and reduced small waviness
-    const float CONTINENT_SCALE = 0.0002f;   // larger (less frequent) continents
+    const float CONTINENT_SCALE = 0.00012f;   // reduced -> larger continents
     const float MOUNTAIN_SCALE = 0.0018f;
-    const float HILL_SCALE = 0.008f;
+    // HILL constants removed per request (naming only: plains -> hills; hill-specific math removed)
     const float DETAIL_SCALE = 0.12f;        // decreased fine detail frequency -> larger spread, lower perceived waviness
-    const float CONTINENT_AMPL = 500f;       // bigger, broader continents
-    const float MOUNTAIN_AMPL = 500f;
-    const float HILL_AMPL = 90f;
-    const float DETAIL_AMPL = 8f;            // smaller fine amplitude
+    const float CONTINENT_AMPL = 650f;       // raise continent baseline so hills sit in 200-300m
+    const float MOUNTAIN_AMPL = 650f;        // increase mountain amplitude
+    // hill constants removed
+    const float DETAIL_AMPL = 6f;            // reduce fine detail baseline (hills smoother)
 
     // Mountain/Ridge tuning (added for varied mountain types / ranges)
     const float RANGE_SCALE = 0.0006f;
-    const float RANGE_AMPL = 150f;
+    const float RANGE_AMPL = 300f;
     const float RIDGED_PEAK_SCALE = 0.0035f;
-    const float RIDGED_PEAK_AMPL = 220f;
+    const float RIDGED_PEAK_AMPL = 350f;     // stronger ridged peaks
     const float SPIKE_SCALE = 0.02f;
-    const float SPIKE_AMPL = 60f;
+    const float SPIKE_AMPL = 90f;            // stronger spikes
 
     // Cliff/slope tuning
     const float CLIFF_MAX_ANGLE = 35f;       // reduce allowed cliffiness (degrees) -> smoother slopes
@@ -212,7 +195,8 @@ public class worldgenaratorescript : MonoBehaviour
         float budget = buildBudgetMs * 0.001f;
 
         // create nearest first (list is kept sorted at enqueue time)
-        while (pendingCreate.Count > 0 && processed < maxTilesPerFrame && (Time.realtimeSinceStartup - start) < budget)
+        // Guarantee at least one tile is created per frame to avoid starvation
+        while (pendingCreate.Count > 0 && processed < maxTilesPerFrame && ((Time.realtimeSinceStartup - start) < budget || processed == 0))
         {
             var key = pendingCreate[0];
             pendingCreate.RemoveAt(0);
@@ -289,10 +273,9 @@ public class worldgenaratorescript : MonoBehaviour
             return ea.CompareTo(eb);
         });
 
-        // Enqueue immediate-radius tiles first, others follow; duplicates prevented by pendingSet.
+        // Enqueue tiles
         foreach (var key in all)
         {
-            int dist = Math.Max(Math.Abs(key.x - currentCell.x), Math.Abs(key.y - currentCell.y));
             if (!pendingSet.Contains(key))
             {
                 pendingCreate.Add(key);
@@ -300,8 +283,47 @@ public class worldgenaratorescript : MonoBehaviour
             }
         }
 
-        // Ensure immediate tiles are processed this frame first (ProcessPendingCreates called in Update).
-        // We still respect the time budget and maxTilesPerFrame to avoid long stalls.
+        // --- Guarantee synchronous creation for the player's cell and immediateBuildRadius rings around it.
+        // This forces the center cell + immediateBuildRadius (Chebyshev) to be generated right away,
+        // while the rest remain in pendingCreate and will be processed over frames by ProcessPendingCreates.
+        if (immediateBuildRadius > 0)
+        {
+            // collect immediate keys from pendingCreate (iterate backwards to safely remove)
+            List<Vector2Int> immediateKeys = new List<Vector2Int>();
+            for (int i = pendingCreate.Count - 1; i >= 0; i--)
+            {
+                var k = pendingCreate[i];
+                int dist = Math.Max(Math.Abs(k.x - currentCell.x), Math.Abs(k.y - currentCell.y));
+                if (dist <= immediateBuildRadius)
+                {
+                    immediateKeys.Add(k);
+                    pendingCreate.RemoveAt(i);
+                    pendingSet.Remove(k);
+                }
+            }
+
+            // sort immediateKeys nearest-first (just in case)
+            immediateKeys.Sort((a, b) =>
+            {
+                int da = Math.Max(Math.Abs(a.x - currentCell.x), Math.Abs(a.y - currentCell.y));
+                int db = Math.Max(Math.Abs(b.x - currentCell.x), Math.Abs(b.y - currentCell.y));
+                if (da != db) return da.CompareTo(db);
+                float ea = (a.x - currentCell.x) * (a.x - currentCell.x) + (a.y - currentCell.y) * (a.y - currentCell.y);
+                float eb = (b.x - currentCell.x) * (b.x - currentCell.x) + (b.y - currentCell.y) * (b.y - currentCell.y);
+                return ea.CompareTo(eb);
+            });
+
+            // create them synchronously — ensure center and up to 3 cells in every direction exist immediately
+            foreach (var k in immediateKeys)
+            {
+                if (!createdTerrains.ContainsKey(k))
+                {
+                    CreateTileAt(k);
+                }
+            }
+        }
+
+        // remaining tiles are left in pendingCreate to be processed over time by ProcessPendingCreates.
     }
 
     void CreateTileAt(Vector2Int key)
@@ -335,19 +357,138 @@ public class worldgenaratorescript : MonoBehaviour
         createdTerrains[key] = terrain;
     }
 
+    // Single-point continuous world-space meters calculation.
+    // Extracted so every tile and every neighbor sample uses identical procedural math.
+    float ComputeMetersAtWorld(float wx, float wz)
+    {
+        // continent mask (broad)
+        float continent = FractalPerlin((wx + (float)globalOx) * CONTINENT_SCALE, (wz + (float)globalOz) * CONTINENT_SCALE, 1f, 4, 0.6f, 17);
+        float continentBias = Mathf.SmoothStep(0.28f, 0.72f, continent) * continentAmplifier;
+
+        // hills mask (very broad low-frequency variation) - renamed from plains
+        float hillsMask = FractalPerlin((wx + (float)globalOx) * HILLS_SCALE, (wz + (float)globalOz) * HILLS_SCALE, 1f, 3, 0.6f, 77);
+        hillsMask = Mathf.SmoothStep(1f - hillsCoverage, 1f, hillsMask); // bias to coverage
+
+        // mountain range mask (long wavelength)
+        float rangeMask = FractalPerlin((wx + (float)globalOx) * RANGE_SCALE, (wz + (float)globalOz) * RANGE_SCALE, 1f, 3, 0.6f, 21);
+        rangeMask = Mathf.SmoothStep(0.35f, 0.85f, rangeMask);
+
+        // ridged mountain peaks (gives pointy peaks)
+        float ridged = RidgedPerlin((wx + (float)globalOx) * RIDGED_PEAK_SCALE, (wz + (float)globalOz) * RIDGED_PEAK_SCALE, 1f, 4, 0.6f, 33);
+        ridged = Mathf.Pow(ridged, 1.4f);
+
+        // small spiky details for serrated peaks
+        float spikes = RidgedPerlin((wx + (float)globalOx) * SPIKE_SCALE, (wz + (float)globalOz) * SPIKE_SCALE, 1f, 2, 0.5f, 43) - 0.4f;
+
+        // finer detail (hills logic removed — naming-only change)
+        float detail = FractalPerlin((wx + (float)globalOx) * DETAIL_SCALE, (wz + (float)globalOz) * DETAIL_SCALE, 1f, 2, 0.5f, 61) - 0.5f;
+
+        // hills baseline (renamed)
+        float hillsBase = (hillsMask * HILLS_AMPL) * continentBias;
+
+        // combine mountain components: rangeMask controls where ranges occur, continentBias gates mountains to land
+        float mountainMeters = (rangeMask * ridged * RIDGED_PEAK_AMPL) + (spikes * SPIKE_AMPL);
+        mountainMeters *= continentBias * (1f - hillsMask); // reduce mountains where hills dominate
+
+        // softer mountainVal (older single-value xformed kept for backwards compatibility)
+        float legacyMountainVal = FractalPerlin((wx + (float)globalOx) * MOUNTAIN_SCALE, (wz + (float)globalOz) * MOUNTAIN_SCALE, 1f, 3, 0.55f, 31);
+        legacyMountainVal = Mathf.Pow(legacyMountainVal, 1.9f) * MOUNTAIN_AMPL * continentBias * (1f - hillsMask);
+
+        // build base WITHOUT the fine 'detail' term — hill-specific contribution removed (naming-only change)
+        float baseNoDetail = (continentBias * CONTINENT_AMPL)
+                         + hillsBase
+                         + mountainMeters
+                         + legacyMountainVal;
+        // ocean basins
+        float oceanBlend = 1f - continentBias;
+        float oceanDepth = oceanBlend * OCEAN_FLOOR_METERS; // deep ocean baseline used by generator
+
+        // start meters value before detail
+        float metersPreDetail = baseNoDetail + oceanDepth;
+
+        // shore smoothing
+        float shoreSmooth = Mathf.SmoothStep(0f, 1f, (continent - 0.44f) / (0.12f));
+        metersPreDetail = Mathf.Lerp(metersPreDetail, baseNoDetail, shoreSmooth);
+
+        // valley carving (broad valleys)
+        float valleyMask = RidgedPerlin((wx + (float)globalOx) * VALLEY_SCALE, (wz + (float)globalOz) * VALLEY_SCALE, 1f, 3, 0.6f, 91);
+        valleyMask = Mathf.SmoothStep(0.45f, 0.88f, valleyMask); // where valleyMask high -> carve
+        float valleyCarve = -VALLEY_DEPTH * valleyMask * continentBias * (1f - hillsMask * 0.7f);
+        metersPreDetail += valleyCarve;
+
+        // canyon carving (narrow deep cuts using higher frequency ridged noise)
+        float canyonMask = RidgedPerlin((wx + (float)globalOx) * CANYON_SCALE, (wz + (float)globalOz) * CANYON_SCALE, 1f, 2, 0.5f, 97);
+        canyonMask = Mathf.Pow(canyonMask, 2f); // make narrow
+        float canyonCarve = -CANYON_DEPTH * canyonMask * continentBias * (1f - hillsMask);
+        metersPreDetail += canyonCarve;
+
+        // Mountain boost (unchanged) — applied to pre-detail value so mountains remain wavy
+        if (rangeMask > 0.5f && continentBias > 0.35f && hillsMask < 0.5f)
+        {
+            float mountainBoost = Mathf.Lerp(120f, 260f, rangeMask) * continentBias * (1f - hillsMask);
+            metersPreDetail += mountainBoost;
+            metersPreDetail += ridged * RIDGED_PEAK_AMPL * 0.25f;
+            metersPreDetail += spikes * SPIKE_AMPL * 0.8f;
+        }
+
+        // ---------- Wave factor policy (unchanged) ----------
+        float lowStart = -400f;
+        float lowEnd = 200f;
+        float midStart = 200f;
+        float midEnd = 300f;
+        float highEnd = 900f;
+
+        float waveMult;
+        if (metersPreDetail <= lowEnd)
+        {
+            float t = Mathf.Clamp01((metersPreDetail - lowStart) / (lowEnd - lowStart));
+            waveMult = Mathf.Lerp(300f, 1f, t);
+        }
+        else if (metersPreDetail <= midEnd)
+        {
+            float t = Mathf.Clamp01((metersPreDetail - midStart) / (midEnd - midStart));
+            float s = Mathf.SmoothStep(0f, 1f, t);
+            waveMult = Mathf.Lerp(1f, 0.01f, s);
+        }
+        else
+        {
+            float t = Mathf.Clamp01((metersPreDetail - midEnd) / (highEnd - midEnd));
+            float s = Mathf.SmoothStep(0f, 1f, t);
+            waveMult = Mathf.Lerp(0.01f, 300f, s);
+        }
+
+        // apply detail contribution using the computed wave multiplier (hills use same detail math)
+        float detailContribution = detail * DETAIL_AMPL * (1f - hillsMask * 0.95f) * waveMult;
+        float metersValue = metersPreDetail + detailContribution;
+
+        // final summit shaping / underwater tweaks (preserve original behavior)
+        if (metersValue >= 500f)
+        {
+            float step = 40f;
+            metersValue = Mathf.Lerp(metersValue, Mathf.Round(metersValue / step) * step, 0.75f);
+        }
+        else if (metersValue >= 320f)
+        {
+            float step = 20f;
+            metersValue = Mathf.Lerp(metersValue, Mathf.Round(metersValue / step) * step, 0.18f);
+        }
+        else if (metersValue < 0f)
+        {
+            // underwater: amplify small detail for canyon-like roughness
+            metersValue += detail * DETAIL_AMPL * 1.2f;
+        }
+
+        return Mathf.Clamp(metersValue, -400f, 900f);
+    }
+
     // Generates normalized heights 0..1 for a given cell using continuous world noise.
-    // Behavior adjusted:
-    // - larger, smoother continents (lower frequency, larger amplitude)
-    // - more extensive plains, valley/canyon carving, multiple mountain types
+    // Important: this version uses only continuous world-space math per-sample (ComputeMetersAtWorld)
+    // and does not perform per-tile neighborhood smoothing passes that can introduce seam differences.
     float[,] GenerateHeightsForCell(Vector2Int cell, TerrainData td)
     {
         int res = td.heightmapResolution;
         float vertical = Mathf.Max(1f, td.size.y);
         var h = new float[res, res];
-        var meters = new float[res, res];
-
-        // store plains mask so plateau detection can use it
-        var plainsMaskArr = new float[res, res];
 
         float cellOriginX = cell.x * CELL_SIZE;
         float cellOriginZ = cell.y * CELL_SIZE;
@@ -360,264 +501,20 @@ public class worldgenaratorescript : MonoBehaviour
                 float wx = cellOriginX + x * inv * td.size.x;
                 float wz = cellOriginZ + z * inv * td.size.z;
 
-                // continent mask (broad)
-                float continent = FractalPerlin((wx + (float)globalOx) * CONTINENT_SCALE, (wz + (float)globalOz) * CONTINENT_SCALE, 1f, 4, 0.6f, 17);
-                float continentBias = Mathf.SmoothStep(0.28f, 0.72f, continent) * continentAmplifier;
+                // compute meters deterministically from world coordinates only
+                float metersValue = ComputeMetersAtWorld(wx, wz);
 
-                // plains mask (very broad low-frequency variation)
-                float plainsMask = FractalPerlin((wx + (float)globalOx) * PLAINS_SCALE, (wz + (float)globalOz) * PLAINS_SCALE, 1f, 3, 0.6f, 77);
-                plainsMask = Mathf.SmoothStep(1f - plainsCoverage, 1f, plainsMask); // bias to coverage
-                plainsMaskArr[z, x] = plainsMask;
-
-                // mountain range mask (long wavelength)
-                float rangeMask = FractalPerlin((wx + (float)globalOx) * RANGE_SCALE, (wz + (float)globalOz) * RANGE_SCALE, 1f, 3, 0.6f, 21);
-                rangeMask = Mathf.SmoothStep(0.35f, 0.85f, rangeMask);
-
-                // ridged mountain peaks (gives pointy peaks)
-                float ridged = RidgedPerlin((wx + (float)globalOx) * RIDGED_PEAK_SCALE, (wz + (float)globalOz) * RIDGED_PEAK_SCALE, 1f, 4, 0.6f, 33);
-                ridged = Mathf.Pow(ridged, 1.4f);
-
-                // small spiky details for serrated peaks
-                float spikes = RidgedPerlin((wx + (float)globalOx) * SPIKE_SCALE, (wz + (float)globalOz) * SPIKE_SCALE, 1f, 2, 0.5f, 43) - 0.4f;
-
-                // hills and finer detail
-                float hillVal = FractalPerlin((wx + (float)globalOx) * HILL_SCALE, (wz + (float)globalOz) * HILL_SCALE, 1f, 3, 0.6f, 41) - 0.5f;
-                float detail = FractalPerlin((wx + (float)globalOx) * DETAIL_SCALE, (wz + (float)globalOz) * DETAIL_SCALE, 1f, 2, 0.5f, 61) - 0.5f;
-
-                // plains baseline
-                float plainsBase = (plainsMask * PLAINS_AMPL) * continentBias;
-
-                // combine mountain components: rangeMask controls where ranges occur, continentBias gates mountains to land
-                float mountainMeters = (rangeMask * ridged * RIDGED_PEAK_AMPL) + (spikes * SPIKE_AMPL);
-                mountainMeters *= continentBias * (1f - plainsMask); // reduce mountains where plains dominate
-
-                // softer mountainVal (older single-value xformed kept for backwards compatibility)
-                float legacyMountainVal = FractalPerlin((wx + (float)globalOx) * MOUNTAIN_SCALE, (wz + (float)globalOz) * MOUNTAIN_SCALE, 1f, 3, 0.55f, 31);
-                legacyMountainVal = Mathf.Pow(legacyMountainVal, 1.9f) * MOUNTAIN_AMPL * continentBias * (1f - plainsMask);
-
-                float baseMeters = (continentBias * CONTINENT_AMPL)
-                                    + plainsBase
-                                    + mountainMeters
-                                    + legacyMountainVal
-                                    + (hillVal * HILL_AMPL * continentBias * (1f - plainsMask))
-                                    + (detail * DETAIL_AMPL * (1f - plainsMask * 0.8f));
-
-                // ocean basins
-                float oceanBlend = 1f - continentBias;
-                float oceanDepth = oceanBlend * OCEAN_FLOOR_METERS; // deep ocean baseline used by generator
-                float metersValue = baseMeters + oceanDepth;
-
-                // shore smoothing
-                float shoreSmooth = Mathf.SmoothStep(0f, 1f, (continent - 0.44f) / (0.12f));
-                metersValue = Mathf.Lerp(metersValue, baseMeters, shoreSmooth);
-
-                // valley carving (broad valleys)
-                float valleyMask = RidgedPerlin((wx + (float)globalOx) * VALLEY_SCALE, (wz + (float)globalOz) * VALLEY_SCALE, 1f, 3, 0.6f, 91);
-                valleyMask = Mathf.SmoothStep(0.45f, 0.88f, valleyMask); // where valleyMask high -> carve
-                float valleyCarve = -VALLEY_DEPTH * valleyMask * continentBias * (1f - plainsMask * 0.7f);
-                metersValue += valleyCarve;
-
-                // canyon carving (narrow deep cuts using higher frequency ridged noise)
-                float canyonMask = RidgedPerlin((wx + (float)globalOx) * CANYON_SCALE, (wz + (float)globalOz) * CANYON_SCALE, 1f, 2, 0.5f, 97);
-                canyonMask = Mathf.Pow(canyonMask, 2f); // make narrow
-                float canyonCarve = -CANYON_DEPTH * canyonMask * continentBias * (1f - plainsMask);
-                metersValue += canyonCarve;
-
-                // flatten high land (>200m): reduce small-scale waviness but avoid large rounded tops
-                if (metersValue >= 200f)
-                {
-                    // reduce detail influence
-                    metersValue = metersValue - (detail * DETAIL_AMPL * 0.45f);
-
-                    // quantize only at very high altitudes to keep variety at mid heights
-                    float step = 35f; // larger plateau steps
-                    if (metersValue >= 420f)
-                    {
-                        // stronger plateau for highest summits
-                        metersValue = Mathf.Lerp(metersValue, Mathf.Round(metersValue / step) * step, 0.75f);
-                    }
-                    else
-                    {
-                        // gentle smoothing only — preserves sloping tops instead of round flats
-                        metersValue = Mathf.Lerp(metersValue, Mathf.Round(metersValue / step) * step, 0.18f);
-                    }
-
-                    // additional mild flattening for designated plains-alike high plateaus
-                    if (plainsMask > 0.85f) metersValue = Mathf.Lerp(metersValue, metersValue - plainsFlatten, 0.33f);
-                }
-                else if (metersValue < 0f)
-                {
-                    // underwater: amplify small detail for canyon-like roughness
-                    metersValue += detail * DETAIL_AMPL * 1.2f;
-                }
-
-                metersValue = Mathf.Clamp(metersValue, -400f, 900f);
-                meters[z, x] = metersValue;
-            }
-        }
-
-        // smoothing pass to reduce sharp cliff artefacts before max-slope enforcement
-        SmoothMeters(meters, res, SLOPE_SMOOTH_PASSES, SLOPE_SMOOTH_STRENGTH);
-
-        // Hard-plateau pass: detect large connected high/plain regions and make them absolutely flat
-        if (enableHardPlateaus)
-            ApplyHardPlateaus(meters, plainsMaskArr, res, hardPlateauMaskThreshold, hardPlateauMinSamples, 200f);
-
-        // enforce max slope in meters to avoid cliffs (uses terrain sample spacing)
-        float sampleSpacing = td.size.x * inv;
-        // use a lower max angle so cliffs are less vertical and more sloped
-        float maxRise = Mathf.Tan(Mathf.Clamp(CLIFF_MAX_ANGLE, 1f, 89f) * Mathf.Deg2Rad) * sampleSpacing;
-        EnforceMaxSlopeOnMeters(meters, res, maxRise, 4);
-
-        // convert meters -> normalized heights (0..1)
-        for (int z = 0; z < res; z++)
-            for (int x = 0; x < res; x++)
-            {
-                float normalized = (meters[z, x] + (vertical * 0.5f)) / vertical;
+                // convert meters -> normalized heights (0..1)
+                float normalized = (metersValue + (vertical * 0.5f)) / vertical;
                 h[z, x] = Mathf.Clamp01(normalized);
             }
-
-        // Stitch normalized edges from already-created neighbors to guarantee exact matches (removes tiny offsets).
-        StitchHeights(h, res, cell);
+        }
 
         return h;
     }
 
-    // Make large connected regions (mask >= maskThreshold and meters >= minMeters) perfectly flat (no slope).
-    void ApplyHardPlateaus(float[,] meters, float[,] plainsMask, int res, float maskThreshold, int minSamples, float minMeters)
-    {
-        if (meters == null || plainsMask == null) return;
-        var seen = new bool[res, res];
-        var q = new Queue<(int z, int x)>();
-
-        for (int z = 0; z < res; z++)
-        {
-            for (int x = 0; x < res; x++)
-            {
-                if (seen[z, x]) continue;
-                if (plainsMask[z, x] < maskThreshold) { seen[z, x] = true; continue; }
-                if (meters[z, x] < minMeters) { seen[z, x] = true; continue; }
-
-                // BFS collect component
-                var comp = new List<(int z, int x)>();
-                seen[z, x] = true;
-                q.Enqueue((z, x));
-                while (q.Count > 0)
-                {
-                    var p = q.Dequeue();
-                    comp.Add(p);
-                    int cz = p.z, cx = p.x;
-                    // 4-neighborhood
-                    foreach (var off in new (int dz, int dx)[] { (-1, 0), (1, 0), (0, -1), (0, 1) })
-                    {
-                        int nz = cz + off.dz, nx = cx + off.dx;
-                        if (nz < 0 || nz >= res || nx < 0 || nx >= res) continue;
-                        if (seen[nz, nx]) continue;
-                        if (plainsMask[nz, nx] < maskThreshold) { seen[nz, nx] = true; continue; }
-                        if (meters[nz, nx] < minMeters) { seen[nz, nx] = true; continue; }
-                        seen[nz, nx] = true;
-                        q.Enqueue((nz, nx));
-                    }
-                }
-
-                if (comp.Count >= Math.Max(1, minSamples))
-                {
-                    // compute mean and set all to exact same meters value -> no slope
-                    double sum = 0.0;
-                    foreach (var p in comp) sum += meters[p.z, p.x];
-                    float mean = (float)(sum / comp.Count);
-                    for (int i = 0; i < comp.Count; i++)
-                    {
-                        var p = comp[i];
-                        meters[p.z, p.x] = mean;
-                    }
-                }
-            }
-        }
-    }
-
-    // Copy normalized seam samples from already-created neighbors into the returned height array.
-    // This guarantees exact normalized equality on shared edges and removes subtle seams.
-    void StitchHeights(float[,] h, int res, Vector2Int cell)
-    {
-        if (h == null) return;
-        int s = Mathf.Clamp(stitchEdgeSamples, 1, 4);
-
-        var neighbors = new (int dx, int dy)[]
-        {
-            (-1,0), (1,0), (0,1), (0,-1)
-        };
-
-        foreach (var n in neighbors)
-        {
-            var nk = new Vector2Int(cell.x + n.dx, cell.y + n.dy);
-            if (!createdTerrains.TryGetValue(nk, out var neighborTerrain)) continue;
-            if (neighborTerrain == null) continue;
-
-            var ntd = neighborTerrain.terrainData;
-            if (ntd.heightmapResolution != res) continue; // skip mismatched resolutions
-
-            try
-            {
-                var nh = ntd.GetHeights(0, 0, res, res); // normalized neighbor heights
-
-                if (n.dx == -1) // neighbor is left -> copy neighbor right edge into our left edge
-                {
-                    for (int zz = 0; zz < res; zz++)
-                    {
-                        for (int si = 0; si < s; si++)
-                        {
-                            int tx = si;
-                            int nxcol = res - 1 - si;
-                            h[zz, tx] = nh[zz, nxcol];
-                        }
-                    }
-                }
-                else if (n.dx == 1) // neighbor right -> copy neighbor left edge into our right edge
-                {
-                    for (int zz = 0; zz < res; zz++)
-                    {
-                        for (int si = 0; si < s; si++)
-                        {
-                            int tx = res - 1 - si;
-                            int nxcol = si;
-                            h[zz, tx] = nh[zz, nxcol];
-                        }
-                    }
-                }
-                else if (n.dy == 1) // neighbor top -> copy neighbor bottom edge into our top edge (y increases north)
-                {
-                    for (int xx = 0; xx < res; xx++)
-                    {
-                        for (int si = 0; si < s; si++)
-                        {
-                            int tz = 0 + si;
-                            int nzrow = res - 1 - si;
-                            h[tz, xx] = nh[nzrow, xx];
-                        }
-                    }
-                }
-                else if (n.dy == -1) // neighbor bottom -> copy neighbor top edge into our bottom edge
-                {
-                    for (int xx = 0; xx < res; xx++)
-                    {
-                        for (int si = 0; si < s; si++)
-                        {
-                            int tz = res - 1 - si;
-                            int nzrow = si;
-                            h[tz, xx] = nh[nzrow, xx];
-                        }
-                    }
-                }
-            }
-            catch
-            {
-                // ignore timing/read issues
-            }
-        }
-    }
-
     // simple iterative smoothing (neighbor blend) to reduce sharp cliff artifacts
+    // Left in for reference, but NOT used for generation to avoid seams between independent tiles.
     void SmoothMeters(float[,] meters, int res, int iterations, float strength)
     {
         if (meters == null || iterations <= 0 || strength <= 0f) return;
@@ -691,7 +588,7 @@ public class worldgenaratorescript : MonoBehaviour
         }
     }
 
-    // Draw gizmos showing plains, valleys, canyons, plateaus alongside existing markers.
+    // Draw gizmos showing hills, valleys, canyons, plateaus alongside existing markers.
     // Gizmo appearance and toggles are exposed in the Inspector (tooltips provided).
     void OnDrawGizmos()
     {
@@ -732,8 +629,8 @@ public class worldgenaratorescript : MonoBehaviour
                     float continent = FractalPerlin((wx + (float)globalOx) * CONTINENT_SCALE, (wz + (float)globalOz) * CONTINENT_SCALE, 1f, 4, 0.6f, 17);
                     float continentBias = Mathf.SmoothStep(0.28f, 0.72f, continent) * continentAmplifier;
 
-                    float plainsMask = FractalPerlin((wx + (float)globalOx) * PLAINS_SCALE, (wz + (float)globalOz) * PLAINS_SCALE, 1f, 3, 0.6f, 77);
-                    plainsMask = Mathf.SmoothStep(1f - plainsCoverage, 1f, plainsMask);
+                    float hillsMask = FractalPerlin((wx + (float)globalOx) * HILLS_SCALE, (wz + (float)globalOz) * HILLS_SCALE, 1f, 3, 0.6f, 77);
+                    hillsMask = Mathf.SmoothStep(1f - hillsCoverage, 1f, hillsMask);
 
                     float valleyMask = RidgedPerlin((wx + (float)globalOx) * VALLEY_SCALE, (wz + (float)globalOz) * VALLEY_SCALE, 1f, 3, 0.6f, 91);
                     valleyMask = Mathf.SmoothStep(0.45f, 0.88f, valleyMask);
@@ -753,22 +650,15 @@ public class worldgenaratorescript : MonoBehaviour
                     // --- Above-water gizmos (only when isAbove)
                     if (isAbove)
                     {
-                        // Hard plateau gizmo: strictly above 200 and high plains-mask
-                        if (showHardPlateauGizmos && metersAtSample >= 200f && plainsMask >= hardPlateauMaskThreshold && localSlope <= 0.05f)
+                        // Hills: flat-ish, high hillsMask and low local slope
+                        if (showHillsGizmos && hillsMask > 0.7f && localSlope < 1.2f && metersAtSample < 300f)
                         {
-                            Gizmos.color = hardPlateauGizmoColor;
-                            Gizmos.DrawCube(surfacePos + Vector3.up * 0.9f, new Vector3(1.2f, 0.6f, 1.2f));
-                        }
-
-                        // Plains: flat-ish, high plainsMask and low local slope
-                        if (showPlainsGizmos && plainsMask > 0.7f && localSlope < 1.2f && metersAtSample < 300f)
-                        {
-                            Gizmos.color = plainsGizmoColor;
+                            Gizmos.color = hillsGizmoColor;
                             Gizmos.DrawSphere(surfacePos + Vector3.up * 0.25f, 0.9f);
                         }
 
                         // Plateau: very flat and high
-                        if (showPlateauGizmos && plainsMask > 0.88f && localSlope < 0.6f && metersAtSample >= 200f)
+                        if (showPlateauGizmos && hillsMask > 0.88f && localSlope < 0.6f && metersAtSample >= 200f)
                         {
                             Gizmos.color = plateauGizmoColor;
                             Gizmos.DrawCube(surfacePos + Vector3.up * 0.6f, new Vector3(1.2f, 1.2f, 1.2f));
@@ -796,12 +686,12 @@ public class worldgenaratorescript : MonoBehaviour
                         }
 
                         // Mountain peak and ridge markers (coarse detection)
-                        if (showMountainPeakGizmos && metersAtSample >= 250f && localSlope < 6.5f)
+                        if (showMountainPeakGizmos && metersAtSample >= 300f && localSlope < 6.5f)
                         {
                             Gizmos.color = mountainPeakGizmoColor;
                             Gizmos.DrawSphere(surfacePos + Vector3.up * 0.8f, 1.8f);
                         }
-                        else if (showRidgeGizmos && metersAtSample >= 200f && localSlope >= 3.0f && localSlope < 20f)
+                        else if (showRidgeGizmos && metersAtSample >= 300f && localSlope >= 3.0f && localSlope < 20f)
                         {
                             Gizmos.color = ridgeGizmoColor;
                             Gizmos.DrawCube(surfacePos + Vector3.up * 0.6f, new Vector3(1.2f, 1.2f, 1.2f));
