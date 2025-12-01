@@ -1,10 +1,16 @@
+<<<<<<< Updated upstream
 
 using System.Collections.Generic;
+=======
+using System;
+using System.Collections.Generic;   
+using System.Linq;
+>>>>>>> Stashed changes
 using UnityEngine;
 
 [ExecuteAlways]
 [AddComponentMenu("Environment/DayNight Cycle - Stars Manager")]
-public class StarsManager : MonoBehaviour
+public class StarsManager : MonoBehaviour   
 {
     [Header("Stars (optional)")]
     [Tooltip("A GameObject representing stars (particle system or sky dome). Enabled when it's night.")]
